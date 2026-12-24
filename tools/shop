@@ -1,0 +1,15 @@
+#!/bin/bash
+# Run a command in the project's private Arch toolchain.
+# It sees the toolchain and this project (at /figment), not the host's disks.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+root=$here/work/toolchain/root.x86_64
+bwrap=$(command -v bwrap || echo /usr/share/fatdog/studio/tools/bwrap)
+kvm=(); [ -e /dev/kvm ] && kvm=(--dev-bind /dev/kvm /dev/kvm)
+exec "$bwrap" --bind "$root" / --proc /proc --dev /dev "${kvm[@]}" \
+  --tmpfs /tmp --tmpfs /run --ro-bind /etc/resolv.conf /etc/resolv.conf \
+  --bind "$here" /figment \
+  --unshare-pid --unshare-ipc --unshare-uts --hostname figment-shop \
+  --die-with-parent --cap-add ALL --chdir /figment \
+  --clearenv --setenv PATH /usr/local/bin:/usr/bin --setenv HOME /root \
+  --setenv LANG C.UTF-8 --setenv TERM "${TERM:-linux}" "$@"
