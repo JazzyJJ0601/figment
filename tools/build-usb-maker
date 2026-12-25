@@ -1,0 +1,15 @@
+#!/bin/bash
+# Build out/Figment-USB.exe, the Windows program that makes a Figment USB.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out
+exec tools/shop bash -euc '
+cd /figment/usb; t=$(mktemp -d)
+gcc -Wall -Wextra -Werror -o $t/test test_policy.c && $t/test
+magick -size 256x256 xc:none -fill "#141d27" -draw "roundrectangle 8,8 247,247 56,56" -fill "#e4dfd8" \
+  -draw "rectangle 84,68 104,188" -draw "rectangle 84,68 180,88" -draw "rectangle 84,118 156,138" -fill "#c4936a" \
+  -draw "circle 172,176 172,162" -define icon:auto-resize=256,64,48,32,16 $t/figment.ico
+x86_64-w64-mingw32-windres -I$t -I. app.rc $t/app.o
+x86_64-w64-mingw32-gcc ${TEST:+-DTEST_FILE="$TEST"} -O2 -Wall -Wextra -DUNICODE -D_UNICODE -municode -mwindows -static -s -o /figment/out/Figment-USB.exe figment-usb.c $t/app.o \
+  -lwinhttp -lbcrypt -lcomctl32 -lole32 -lshell32 -luuid -lgdi32
+ls -l /figment/out/Figment-USB.exe'

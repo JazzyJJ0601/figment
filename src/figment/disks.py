@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 
 from .hardware import LSBLK
@@ -115,6 +116,38 @@ def reopen(efi, root, passphrase=None, target="/mnt"):
     layout = {"efi": efi, "device": device, "luks": luks}
     mount(layout, target)
     return layout
+
+
+# Volume numbers differ between computers and starts, so look for Windows on each.
+WINDOWS_SCRIPT = """@echo -off
+for %i in 0 1 2 3 4 5 6 7 8 9 A B C D E F
+  if exist fs%i:\\EFI\\Microsoft\\Boot\\bootmgfw.efi then
+    fs%i:\\EFI\\Microsoft\\Boot\\bootmgfw.efi
+    exit
+  endif
+endfor
+echo Windows was not found. Press any key to go back.
+pause
+exit
+""".replace("\n", "\r\n")
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+
+
+def windows_loader(own_efi):
+    """The boot partition Windows starts from, on any disk, or None. Only ever looks: read-only mounts."""
+    data = json.loads(run(["lsblk", "-J", "-l", "-o", "PATH,PARTTYPE,FSTYPE"]))["blockdevices"]
+    for p in data:
+        if p.get("parttype") != ESP_TYPE or p["fstype"] != "vfat" or p["path"] == own_efi:
+            continue
+        with tempfile.TemporaryDirectory() as top:
+            if subprocess.run(["mount", "-o", "ro", p["path"], top], capture_output=True).returncode:
+                continue
+            try:
+                if os.path.exists(f"{top}/EFI/Microsoft/Boot/bootmgfw.efi"):
+                    return p["path"]
+            finally:
+                run(["umount", top])
+    return None
 
 
 SAVED = {"@": "root", "@home": "home"}

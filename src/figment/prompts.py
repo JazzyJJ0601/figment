@@ -2,7 +2,7 @@
 import json
 
 from .blueprint import TOPICS
-from .taste import REVIEW, STYLE, photo_list
+from .taste import MODEL, REVIEW, STYLE, photo_list
 
 INTERVIEW = """You are Figment, a warm, sharp designer helping someone invent their dream computer OS.
 You interview them, one question at a time, in a plain text interface. Afterwards you will build it for them on Arch Linux.
@@ -108,6 +108,8 @@ def interview(transcript, facts, remaining, asked):
 def blueprint(transcript, facts, current=None, change=None):
     text = BLUEPRINT + "\nHardware facts: " + json.dumps(public_facts(facts)) + "\n\nInterview:\n" + "\n".join(
         f"[{t['topic']}] You: {t['text']}\nThem: {t['answer']}" for t in transcript)
+    if facts.get("wallpaper_3d"):
+        text += "\n\nIn look, describe the 3D scene instead of naming a photograph.\n" + MODEL
     if current:
         text += "\n\nCurrent design:\n" + json.dumps(current) + "\n\nThey asked for this change: " + change + \
                 "\nReturn the whole design with that change and everything else kept."
@@ -117,6 +119,8 @@ def blueprint(transcript, facts, current=None, change=None):
 def milestone(brief, b, facts, installed, problem, made=""):
     text = f"{PLAN}\n{brief}\n\nUsername: {facts['user']}\nBlueprint: {json.dumps(b)}\n" \
            f"Hardware facts: {json.dumps(public_facts(facts))}\nInstalled packages: {' '.join(installed)}\n{made}"
+    if facts.get("wallpaper_3d") and brief.startswith(LOOK):
+        text += "\n" + MODEL
     if facts.get("wishes"):
         text += f"\nThey also asked for this in their own words. Do what belongs to this part: {json.dumps(facts['wishes'])}\n"
     if problem:

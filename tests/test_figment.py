@@ -231,3 +231,21 @@ def test_npm_may_run_the_package_setup(kind):
     """Regression: npm 12 left Claude without its program."""
     agent = agents.ALL[kind]()
     assert f"--allow-scripts={agent.package}" in agent.install_command()[-1]
+
+
+def test_windows_is_named_and_kept():
+    def disk(kind):
+        part = {"path": "/dev/sda1", "type": "part", "size": 10**11, "ro": False, "mountpoints": [None], "fstype": kind}
+        return {"blockdevices": [{"path": "/dev/sda", "type": "disk", "size": 10**12, "ro": False, "mountpoints": [None],
+                                  "children": [part]}]}
+    ntfs, locked, linux = (hardware.parse_disks(json.dumps(disk(k)))[0] for k in ("ntfs", "BitLocker", "ext4"))
+    assert ntfs["windows"] and not ntfs["bitlocker"]
+    assert locked["windows"] and locked["bitlocker"]
+    assert linux["has_data"] and not linux["windows"]
+
+
+def test_3d_wallpaper_needs_permission():
+    facts = {"user": "sam", "gpus": []}
+    asked = prompts.milestone(prompts.LOOK, BLUEPRINT, {**facts, "wallpaper_3d": True}, [], "")
+    assert "blender" in asked and "blender" not in prompts.milestone(prompts.LOOK, BLUEPRINT, facts, [], "")
+    assert "blender" not in prompts.milestone(prompts.APPS, BLUEPRINT, {**facts, "wallpaper_3d": True}, [], "")

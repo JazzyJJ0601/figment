@@ -20,7 +20,7 @@ SOUND = ["pipewire", "pipewire-alsa", "pipewire-pulse", "pipewire-jack", "wirepl
          "rtkit", "noto-fonts", "noto-fonts-emoji", "xdg-user-dirs"]
 GUARDED = ["/etc/fstab", "/etc/crypttab", "/etc/sudoers", "/etc/sudoers.d/figment", "/etc/pacman.conf",
            "/etc/mkinitcpio.conf", "/etc/mkinitcpio.conf.d/figment.conf", "/boot/loader/loader.conf",
-           "/boot/loader/entries/figment.conf"]
+           "/boot/loader/entries/figment.conf", "/boot/loader/entries/windows.conf", "/boot/windows.nsh"]
 MILESTONES = ["Prepare disk", "Base system", "Boot loader", "Your account", "Graphics and sound", "Desktop",
               "Look and feel", "Your apps", "Built-in helper", "Self-test"]
 # How often the AI looks at real screenshots of each part and improves it.
@@ -192,10 +192,23 @@ class Builder:
             uuid = self.host(["blkid", "-s", "UUID", "-o", "value", self.layout["device"]]).strip()
             root = f"root=UUID={uuid}"
         self.host(["bootctl", f"--esp-path={self.target}/boot", "install"])
-        self.write("/boot/loader/loader.conf", "default figment.conf\ntimeout 2\nconsole-mode max\neditor no\n")
+        windows = disks.windows_loader(self.layout["efi"])
+        if windows:
+            # Started from its own untouched partition through the UEFI shell, which can see every disk.
+            self.install(["edk2-shell"])
+            # Not at the top as shellx64.efi, or it would appear in the menu by itself.
+            (self.target / "boot/EFI/figment").mkdir(parents=True, exist_ok=True)
+            shutil.copy(self.target / "usr/share/edk2-shell/x64/Shell_Full.efi", self.target / "boot/EFI/figment/shell.efi")
+            self.write("/boot/windows.nsh", disks.WINDOWS_SCRIPT)
+            self.write("/boot/loader/entries/windows.conf", "title Windows\nsort-key zz-windows\nefi /EFI/figment/shell.efi\n"
+                       "options -nointerrupt -nomap -noversion windows.nsh\n")
+            # Windows keeps the hardware clock in local time. Doing the same stops the two disagreeing.
+            self.write("/etc/adjtime", "0.0 0 0.0\n0\nLOCAL\n")
+        self.write("/boot/loader/loader.conf", f"default figment.conf\ntimeout {8 if windows else 2}\n"
+                   "console-mode max\neditor no\n")
         ucode = "".join(f"initrd /{p}.img\n" for p in hardware.cpu_microcode())
         self.write("/boot/loader/entries/figment.conf",
-                   f"title {self.b['name']}\nlinux /vmlinuz-linux\n{ucode}initrd /initramfs-linux.img\n"
+                   f"title {self.b['name']}\nsort-key a-figment\nlinux /vmlinuz-linux\n{ucode}initrd /initramfs-linux.img\n"
                    f"options {root} rootflags=subvol=@ rw quiet{self.facts.get('kernel_extra', '')}\n")
         self.box(["mkinitcpio", "-P"])
         return "It can start by itself"
@@ -267,7 +280,8 @@ class Builder:
                      user=self.user if f["path"].startswith(home) else None, trusted=False)
         for c in plan["commands"]:
             self.screen.activity("Running a setup step")
-            self.box(["bash", "-euo", "pipefail", "-c", c], trusted=False, timeout=900)
+            self.box(["bash", "-euo", "pipefail", "-c", c], trusted=False,
+                     timeout=3600 if self.facts.get("wallpaper_3d") else 900)
         for s in plan["services"]:
             self.enable(s)
         self.box(["chown", "-R", f"{self.user}:{self.user}", f"/home/{self.user}"])
@@ -372,7 +386,11 @@ class Builder:
         return self.design("desktop", prompts.DESKTOP, self.check_desktop)
 
     def look(self):
-        return self.design("look", prompts.LOOK, self.check_desktop)
+        text = self.design("look", prompts.LOOK, self.check_desktop)
+        if self.facts.get("wallpaper_3d") and "blender" in self.installed() and "blender" not in json.dumps(self.b).lower():
+            self.screen.activity("Tidying up after the wallpaper")
+            self.box(["pacman", "-Rns", "--noconfirm", "blender"])
+        return text
 
     def apps(self):
         return self.design("apps", prompts.APPS, self.check_desktop)

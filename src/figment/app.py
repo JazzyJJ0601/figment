@@ -15,6 +15,20 @@ from .blueprint import TOPICS, check_blueprint, check_question, to_toml
 from .builder import MILESTONES, STATE, Builder
 from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block, load_font, show_picture
 
+ROOM_WINDOWS = """Your files stay where they are. In Windows:
+
+1. Back up anything you could not bear to lose.
+2. Right-click the Start button and choose Disk Management.
+3. Right-click your C: drive and choose Shrink Volume.
+4. Enter 60000 or more (that is 60 GB), then choose Shrink.
+5. Leave the new space empty. Do not make a drive letter for it.
+6. Choose Restart, not Shut down, so Windows lets go of the disk. Then start Figment again.
+
+Figment will then offer that free space."""
+ROOM_OTHER = """This disk is in use and has less than 20 GB of free space. Shrink a partition with the tools of the system that \
+is on it, leave the space empty, and start Figment again. Figment will then offer it."""
+BITLOCKER = """This Windows disk is encrypted with BitLocker. Figment does not touch it, but Windows may ask for its recovery \
+key once after the change. You can find the key at aka.ms/myrecoverykey. Make sure you have it before you carry on."""
 QR = "/run/figment-qr.png"
 KEYMAPS = [("English (US)", "us", "en_US.UTF-8"), ("English (UK)", "uk", "en_GB.UTF-8"),
            ("German", "de-latin1", "de_DE.UTF-8"), ("French", "fr-latin1", "fr_FR.UTF-8"),
@@ -155,12 +169,21 @@ class App:
             for d in found:
                 free = disks.largest_free(d["path"])
                 name = f"{d['model']} ({d['size'] // gb} GB, {d['path']})"
+                keep = "Windows" if d["windows"] else "what is there now"
                 if d["has_data"] and free >= 20 * gb:
-                    choices.append((f"Use {free // gb} GB of free space on {name}", d, False))
-                choices.append((f"Use all of {name}" + (", ERASING what is on it" if d["has_data"] else ""), d, True))
+                    choices.append((f"Keep {keep}, use {free // gb} GB of free space on {name}", d, False))
+                elif d["has_data"]:
+                    choices.append((f"Keep {keep} on {name}: show me how to make room", d, None))
+                choices.append((f"Use all of {name}" + (f", ERASING {'Windows and everything' if d['windows'] else 'what is'} on it" if d["has_data"] else ""), d, True))
             pick = self.t.choose("Where should your OS live?", [c[0] for c in choices], "choose a place",
                                  "Nothing is written yet.", back=False)
             _, disk, erase = choices[pick]
+            if erase is None:
+                self.t.message("Make some room first", ROOM_WINDOWS if disk["windows"] else ROOM_OTHER, "choose a place",
+                               "Press Enter to go back")
+                continue
+            if not erase and disk["bitlocker"]:
+                self.t.message("Save your BitLocker key first", BITLOCKER, "choose a place")
             lock = self.t.choose("Encrypt the disk?", ["Yes, ask for a passphrase at every start", "No"],
                                  "choose a place", "Encryption protects your files if the computer is lost or stolen.")
             if lock is BACK:
@@ -207,6 +230,10 @@ class App:
                     self.transcript.pop()
                     continue
                 self.facts["wishes"] = extra.strip()
+                self.facts["wallpaper_3d"] = hardware.can_render() and self.t.choose(
+                    "May your AI model your wallpaper in 3D?", ["Yes, make one just for me", "No, use a real photograph"],
+                    "dream", "This computer is fast enough. It adds about 10 to 30 minutes and downloads Blender, "
+                    "which is removed afterwards.", back=False) == 0
                 if extra.strip():
                     self.transcript.append({"topic": "extra", "text": "Anything else you want?", "answer": extra.strip()})
                 return

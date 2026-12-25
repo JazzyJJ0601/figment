@@ -131,6 +131,8 @@ def parse_disks(text, exclude=None):
         parts = d.get("children") or []
         if not in_use(d) and d["size"] >= 20 * 10**9:
             usable.append({"path": d["path"], "size": d["size"], "model": (d.get("model") or "Disk").strip(),
+                           "windows": any(p.get("fstype") in ("ntfs", "BitLocker") for p in parts),
+                           "bitlocker": any(p.get("fstype") == "BitLocker" for p in parts),
                            "has_data": bool(parts or d.get("fstype") or d.get("pttype"))})
     return usable
 
@@ -142,6 +144,11 @@ def is_uefi():
 def memory_gb():
     kb = int(Path("/proc/meminfo").read_text().split()[1])
     return round(kb / 1024 / 1024, 1)
+
+
+def can_render():
+    """Enough processor and memory to model and render a wallpaper in a few minutes."""
+    return (os.cpu_count() or 1) >= 6 and memory_gb() >= 7.5
 
 
 def is_laptop():

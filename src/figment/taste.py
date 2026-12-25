@@ -125,6 +125,24 @@ PHOTOS = [
 ]
 
 
+MODEL = """The person has allowed a wallpaper made for them in 3D, and their computer is fast enough. This replaces the
+photograph rule above. Model one with Blender, unless a listed photograph honestly suits them better.
+- Put "blender" in packages, write the scene as a Python file at /usr/local/share/figment/wallpaper.py, and run it with
+  `blender --background --factory-startup --python-exit-code 1 --python /usr/local/share/figment/wallpaper.py`.
+- There is no display and no graphics card: use Cycles on the CPU, 3840x2160, at most 96 samples with OpenImageDenoise,
+  and light geometry. It must finish within 15 minutes on 6 cores. Save a PNG, then convert it to
+  /usr/share/backgrounds/figment.jpg. Figment removes Blender afterwards, so nothing may depend on it.
+- Aim for a photograph of a real place or object, not "3D art". Choose a scene geometry can do honestly: dunes, layered
+  hills in fog, still water, folded paper or cloth, stone, a quiet room with one lamp, simple architecture. Avoid people,
+  animals, detailed plants and lettering.
+- Light makes it: one soft main light with a clear direction, real falloff, mist or depth, gentle contrast, AgX view
+  transform. Use physical materials with varied roughness and fine bump, bevelled edges, and true scale.
+- Compose it: one subject off centre, low horizon, large calm areas where panels and windows sit. A long lens
+  (50 to 85 mm), slight depth of field, two or three muted colours.
+- No glowing shapes, floating spheres, chrome blobs, neon, or rainbow gradients.
+"""
+
+
 def photo_list():
     lines = [f'- [{tone}] "/usr/share/backgrounds/{path}" from {package}: {scene}. Colours: {colours}'
              for package, path, tone, scene, colours in PHOTOS]
