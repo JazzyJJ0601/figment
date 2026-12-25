@@ -70,7 +70,8 @@ class Builder:
     def box(self, args, user=None, stdin=None, trusted=True, env=None, timeout=3600):
         """Run inside the new system, with no view of any disk."""
         cmd = ["bwrap", "--bind", str(self.target), "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys",
-               "/sys", "--tmpfs", "/run", "--perms", "1777", "--tmpfs", "/tmp", "--ro-bind", os.path.realpath("/etc/resolv.conf"),
+               "/sys", "--tmpfs", "/run", "--perms", "1777", "--tmpfs", "/tmp", "--perms", "1777",
+               "--tmpfs", "/dev/shm", "--chdir", "/", "--ro-bind", os.path.realpath("/etc/resolv.conf"),
                "/etc/resolv.conf", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
                "--cap-add", "ALL"]
         for cap in [] if trusted else DROPPED:
@@ -154,7 +155,13 @@ class Builder:
         self.box(["ln", "-sf", f"/usr/share/zoneinfo/{self.facts['timezone']}", "/etc/localtime"])
         self.box(["locale-gen"])
         self.box(["pacman", "-Sy", "--disable-sandbox"])
-        self.enable("NetworkManager", "systemd-timesyncd", "fstrim.timer")
+        # The graphics driver resets the console font's character map at start.
+        self.write("/etc/systemd/system/figment-font.service",
+                   "[Unit]\nDescription=Console font\nAfter=systemd-vconsole-setup.service\n"
+                   "Before=display-manager.service getty.target\n\n[Service]\nType=oneshot\n"
+                   "ExecStart=/usr/bin/setfont -C /dev/tty1 ter-v16b\nSuccessExitStatus=1\n\n"
+                   "[Install]\nWantedBy=multi-user.target\n")
+        self.enable("figment-font", "NetworkManager", "systemd-timesyncd", "fstrim.timer")
         saved = Path("/etc/NetworkManager/system-connections")
         if saved.is_dir():
             for f in saved.glob("*.nmconnection"):
@@ -302,15 +309,16 @@ class Builder:
         tools = {"wlroots": ["grim"], "x11": ["xorg-server-xvfb", "imagemagick"]}[preview["kind"]]
         shot = "/run/peek/shot.png"
         inside = {
-            "wlroots": f"({preview['command']}) >/dev/null 2>&1 & for i in $(seq 20); do sleep 1; "
+            "wlroots": f"({preview['command']}) & for i in $(seq 20); do sleep 1; "
                        "s=$(ls $XDG_RUNTIME_DIR | grep -m1 -E '^wayland-[0-9]+$') && break; done; sleep 6; "
                        f"WAYLAND_DISPLAY=$s grim {shot}",
             "x11": "Xvfb :7 -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:7; "
-                   f"({preview['command']}) >/dev/null 2>&1 & sleep 9; import -window root {shot}",
+                   f"({preview['command']}) & sleep 9; import -window root {shot}",
         }[preview["kind"]]
         script = "install -d -m 700 -o \"$1\" /run/peek && " \
                  'timeout 60 runuser -u "$1" -- env HOME="/home/$1" XDG_RUNTIME_DIR=/run/peek ' \
-                 'dbus-run-session -- bash -c "$2" >/dev/null 2>&1; base64 -w0 ' + shot
+                 'dbus-run-session -- bash -c "$2" >/run/peek.log 2>&1; ' \
+                 f'[ -s {shot} ] || {{ tail -n 15 /run/peek.log; exit 1; }}; base64 -w0 {shot}'
         env = {"WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
         try:
             self.install(tools)
@@ -324,7 +332,7 @@ class Builder:
             path.write_bytes(data)
             return str(path)
         except (BuildError, ValueError, IndexError) as e:
-            self.screen.note(f"No screenshot this time: {str(e)[-200:]}")
+            self.screen.note(f"No screenshot this time: {str(e)[-900:]}")
             return None
 
     # Finishing

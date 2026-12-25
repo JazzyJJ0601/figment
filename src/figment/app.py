@@ -296,12 +296,12 @@ class App:
                     subprocess.run(["bash"])
                 if builder.done == 0:
                     disks.unmount()
-        self.finish(b, leftovers)
+        self.finish(b, leftovers, screen)
 
-    def finish(self, b, leftovers):
-        logs = Path("/mnt/var/log/figment-build.log")
-        if Path("/run/figment-build.log").exists():
-            logs.write_text(Path("/run/figment-build.log").read_text())
+    def finish(self, b, leftovers, screen):
+        log = Path("/mnt/var/log/figment-build.log")
+        log.write_text("\n".join(screen.log))
+        log.chmod(0o600)
         body = "Remove the USB stick when the screen goes dark.\n\nYour helper is built in. Run figment in any terminal " \
                "to ask your AI to change or fix anything, with full access to the system."
         if leftovers:

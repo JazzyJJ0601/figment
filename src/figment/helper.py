@@ -122,8 +122,11 @@ def menu():
                               "System files and settings go back. Your personal files stay as they are.") \
                 if names else BACK
             if isinstance(chosen, int):
-                t.busy("Going back...", lambda: undo(names[chosen]), "undo")
-                t.message("Done", "Restart the computer to finish.")
+                try:
+                    t.busy("Going back...", lambda: undo(names[chosen]), "undo")
+                    t.message("Done", "Restart the computer to finish.")
+                except disks.DiskError as e:
+                    t.message("That did not work", str(e), "undo")
         elif pick == 3:
             keys = list(ALL)
             chosen = t.choose("Which AI?", [ALL[k].name for k in keys], "helper")
@@ -174,6 +177,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)
+    except (disks.DiskError, OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"That did not work: {e}")
     finally:
-        if sys.stdout.isatty():
+        if sys.stdout.isatty() and len(sys.argv) == 1:
             print("\033[?25h", end="")

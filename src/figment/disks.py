@@ -150,8 +150,14 @@ def swap_in(top, name, parts=("@", "@home")):
         source = f"{top}/@snapshots/{name}/{SAVED[sub]}"
         run(["btrfs", "subvolume", "show", source])
         delete_subvolume(f"{top}/{sub}.old")
-        run(["mv", f"{top}/{sub}", f"{top}/{sub}.old"])
-        run(["btrfs", "subvolume", "snapshot", source, f"{top}/{sub}"])
+        run(["mv", "--no-target-directory", f"{top}/{sub}", f"{top}/{sub}.old"])
+        try:
+            run(["btrfs", "subvolume", "snapshot", source, f"{top}/{sub}"])
+        except DiskError:
+            # Never leave the computer without a system to start.
+            run(["mv", "--no-target-directory", f"{top}/{sub}.old", f"{top}/{sub}"])
+            raise
+    run(["btrfs", "filesystem", "sync", top])
 
 
 def restore(layout, name, target="/mnt"):
