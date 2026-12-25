@@ -3,13 +3,25 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 from pathlib import Path
 
 from .blueprint import Invalid, extract_json
 
 CLI_DIR = "/opt/figment/cli"
-WORKDIR = "/var/lib/figment/agent"
+# During setup each CLI lives here, with this as its only writable folder.
+SETUP_HOME = "/var/lib/figment/agent"
+VISIBLE_ETC = ("ssl", "ca-certificates", "resolv.conf", "hosts", "nsswitch.conf", "passwd", "group", "localtime")
+
+
+def sandbox(args, home=SETUP_HOME):
+    """Network, its own folder and read-only programs. No disks or passwords."""
+    cmd = ["bwrap", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
+           "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64", "--dev", "/dev", "--proc", "/proc",
+           "--tmpfs", "/tmp", "--tmpfs", "/run", "--ro-bind-try", CLI_DIR, CLI_DIR, "--bind", home, "/root"]
+    for name in VISIBLE_ETC:
+        cmd += ["--ro-bind-try", os.path.realpath(f"/etc/{name}"), f"/etc/{name}"]
+    return cmd + ["--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent", "--cap-drop", "ALL",
+                  "--chdir", "/root", *args]
 
 
 class AgentError(RuntimeError):
@@ -27,7 +39,7 @@ class Agent:
 
     def env(self):
         return {**os.environ, "PATH": f"{CLI_DIR}/bin:" + os.environ.get("PATH", "/usr/bin"),
-                "NO_COLOR": "1", **self.secret_env}
+                "HOME": "/root", "NO_COLOR": "1", **self.secret_env}
 
     def install_command(self):
         return ["npm", "install", "--global", "--no-fund", "--no-audit", "--prefix", CLI_DIR, self.package]
@@ -36,10 +48,10 @@ class Agent:
         self.secret_env = {self.env_key: key.strip()}
 
     def _run(self, args, prompt, timeout=900):
-        Path(WORKDIR).mkdir(parents=True, exist_ok=True)
+        Path(SETUP_HOME).mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
-            r = subprocess.run(args, input=prompt, capture_output=True, text=True, timeout=timeout,
-                               env=self.env(), cwd=WORKDIR)
+            r = subprocess.run(sandbox(args), input=prompt, capture_output=True, text=True, timeout=timeout,
+                               env=self.env())
         except subprocess.TimeoutExpired:
             raise AgentError(f"{self.name} took too long to answer.")
         except FileNotFoundError:
@@ -99,26 +111,36 @@ class Codex(Agent):
     credentials = (".codex/auth.json",)
 
     def reply(self, prompt):
-        with tempfile.TemporaryDirectory() as d:
-            out = Path(d) / "reply"
-            self._run(["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
-                       "--color", "never", "--output-last-message", str(out), "-"], prompt)
-            return out.read_text() if out.exists() else ""
+        # Only the final message goes to stdout; progress goes to stderr.
+        return self._run(["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+                          "--color", "never", "-"], prompt)
 
 
-class Gemini(Agent):
-    key, name, command = "gemini", "Gemini", "gemini"
-    package, env_key = "@google/gemini-cli", "GEMINI_API_KEY"
+class Antigravity(Agent):
+    key, name, command = "antigravity", "Antigravity (Google)", "agy"
+    package, env_key = "antigravity", "GEMINI_API_KEY"
+    login_command = ["agy", "login", "--no-browser"]
+    login_note = "After approving on your phone, type the code it gives you here."
+    credentials = (".gemini",)
+
+    def install_command(self):
+        # Google's installer checks the download against a published SHA-512.
+        return ["bash", "-c", "set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | "
+                f"bash -s -- --dir {CLI_DIR}/bin"]
 
     def reply(self, prompt):
-        out = self._run(["gemini", "--approval-mode", "plan", "--skip-trust", "--output-format", "json"], prompt)
+        settings = {"toolPermission": "strict"}
+        if self.secret_env:
+            settings["modelProvider"] = "gemini"
+        out = self._run(["agy", "--no-server", "--disable-slash-commands", "--mode", "plan", "--settings",
+                         json.dumps(settings), "--output-format", "json", "-p", prompt], "")
         try:
             data = extract_json(out)
         except Invalid:
-            raise AgentError("Gemini returned something unreadable.")
+            raise AgentError("Antigravity returned something unreadable.")
         if data.get("error"):
             raise AgentError(self.redact(str(data["error"])[:600]))
         return data.get("response", "")
 
 
-ALL = {a.key: a for a in (Claude, Codex, Gemini)}
+ALL = {a.key: a for a in (Claude, Codex, Antigravity)}

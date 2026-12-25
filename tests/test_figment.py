@@ -108,3 +108,22 @@ def test_pretend_interview_covers_every_topic():
             break
         seen.append({"topic": q["topic"], "text": q["text"], "answer": "x"})
     assert len(seen) == len(blueprint.TOPICS)
+
+
+def test_setup_sandbox_hides_disks_and_passwords(tmp_path):
+    import subprocess
+    script = "ls /dev; ls /etc; ls /; touch /usr/x 2>/dev/null && echo WRITABLE; echo hi > /root/ok"
+    r = subprocess.run(agents.sandbox(["sh", "-c", script], str(tmp_path)), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    words = r.stdout.split()
+    assert not {"shadow", "sda", "nvme0n1", "vda", "mnt", "WRITABLE", "kvm"} & set(words)
+    assert (tmp_path / "ok").exists()
+
+
+@pytest.mark.parametrize("kind,output", [
+    ("claude", '{"is_error": false, "result": "hello"}'), ("codex", "hello"),
+    ("antigravity", '{"status": "SUCCESS", "response": "hello"}')])
+def test_each_adapter_reads_its_cli(kind, output, monkeypatch):
+    a = agents.ALL[kind]()
+    monkeypatch.setattr(a, "_run", lambda args, prompt, timeout=900: output)
+    assert a.reply("x") == "hello"

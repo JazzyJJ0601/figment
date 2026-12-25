@@ -97,7 +97,9 @@ def talk(request=""):
     save_point()
     args = [a.command]
     if request:
-        args += ["-i", request] if a.key == "gemini" else [request]
+        args += ["-i", request] if a.key == "antigravity" else [request]
+    if a.key == "antigravity" and a.secret_env:
+        args[1:1] = ["--settings", '{"modelProvider": "gemini"}']
     return subprocess.run(args, cwd=HOME, env={**a.env(), "HOME": "/root", "NO_COLOR": ""}).returncode
 
 

@@ -2,7 +2,7 @@
 
 *Imagine it. Then boot it.*
 
-Status: version 2 of the design, awaiting approval. Early code exists; nothing has booted yet.
+Status: version 2 of the design, approved. In development.
 
 ## The idea
 

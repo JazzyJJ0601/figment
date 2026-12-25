@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import disks, hardware, prompts
-from .agents import CLI_DIR, AgentError
+from .agents import CLI_DIR, SETUP_HOME, AgentError
 from .blueprint import Invalid, check_plan, to_toml
 
 BASE = ["base", "linux", "linux-firmware", "btrfs-progs", "dosfstools", "cryptsetup", "sudo", "networkmanager",
@@ -342,7 +342,7 @@ class Builder:
         self.write("/etc/figment/dream.toml", to_toml(self.b))
         self.write("/etc/figment/agent", self.agent.key + "\n")
         guide = prompts.helper_guide(self.b, self.facts)
-        for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md"):
+        for name in ("CLAUDE.md", "AGENTS.md"):
             self.write(f"/etc/figment/{name}", guide)
         if self.agent.package:
             self.screen.activity(f"Installing {self.agent.name} in your new OS")
@@ -351,8 +351,10 @@ class Builder:
                 raise BuildError(f"{self.agent.name} did not install.")
         if self.facts.get("keep_login"):
             for item in self.agent.credentials:
-                source = Path.home() / item
-                if source.is_file():
+                source, dest = Path(SETUP_HOME, item), self.target / "root" / item
+                if source.is_dir():
+                    shutil.copytree(source, dest, dirs_exist_ok=True, symlinks=True)
+                elif source.is_file():
                     self.write(f"/root/{item}", source.read_text(), 0o600)
             if self.agent.secret_env:
                 self.write("/root/.config/figment/env.json", json.dumps(self.agent.secret_env), 0o600)

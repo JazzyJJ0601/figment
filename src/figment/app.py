@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import disks, hardware, prompts
-from .agents import ALL, AgentError
+from .agents import ALL, SETUP_HOME, AgentError, sandbox
 from .blueprint import TOPICS, check_blueprint, check_question, to_toml
 from .builder import MILESTONES, STATE, Builder
 from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block
@@ -374,9 +374,10 @@ def login_with_qr(agent):
                     data += b"\r\n" + qr.stdout.replace(b"\n", b"\r\n") + b"\r\nScan with your phone.\r\n"
         return data
     old = dict(os.environ)
+    Path(SETUP_HOME).mkdir(parents=True, exist_ok=True, mode=0o700)
     os.environ.update(agent.env(), BROWSER="/bin/true", COLUMNS="2000")
     try:
-        pty.spawn(agent.login_command, read)
+        pty.spawn(sandbox(agent.login_command), read)
     finally:
         os.environ.clear()
         os.environ.update(old)

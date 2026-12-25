@@ -1,0 +1,18 @@
+[Unit]
+Description=Figment
+After=systemd-user-sessions.service NetworkManager.service systemd-vconsole-setup.service
+
+[Service]
+WorkingDirectory=/root
+Environment=HOME=/root TERM=linux LANG=C.UTF-8 PYTHONPATH=/usr/lib/figment PATH=/usr/local/bin:/usr/bin
+ExecStart=/usr/bin/python3 -m figment.app
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

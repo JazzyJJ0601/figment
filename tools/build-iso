@@ -1,0 +1,12 @@
+#!/bin/bash
+# Build out/figment-*.iso with the project's private toolchain.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if grep -q "$PWD/work/iso" /proc/mounts; then echo "work/iso is still mounted" >&2; exit 1; fi
+rm -rf work/iso work/profile
+mkdir -p out
+cp -a iso work/profile
+mkdir -p work/profile/airootfs/usr/lib/figment
+cp -a src/figment work/profile/airootfs/usr/lib/figment/
+find work/profile -name __pycache__ -prune -exec rm -rf {} +
+exec tools/shop mkarchiso -v -w work/iso -o out work/profile
