@@ -105,6 +105,29 @@ laptops with two chips work too. This is plain tested code, not AI guesswork.
 
 32-bit drivers are added when the design includes Steam or Wine.
 
+## Looks
+
+- Wallpapers are real photographs from a hand-picked list in Arch's packages.
+- If the computer is fast enough and the person says yes, the AI may model one in
+  Blender instead. Blender is removed afterwards.
+- After the look and app milestones, Figment shows the AI its own screenshots so
+  it can improve the design. A change that breaks something is undone.
+
+## Living beside Windows
+
+- Figment installs into empty space only. It never resizes or writes to a Windows
+  partition; it explains how to make room from inside Windows.
+- It keeps its own boot partition, so Windows' boot files stay untouched.
+- The start menu shows both systems for eight seconds.
+
+## The Windows USB maker
+
+One small program with no installer. It lists USB drives and memory cards only,
+refuses the Windows drive and anything it cannot identify, warns that the chosen
+drive is wiped, and defaults to "No". Large or fixed drives need ERASE typed out.
+It checks the drive is still the same one before writing, then reads every byte
+back. The first block is written last, so a half-written drive never starts.
+
 ## The built-in helper
 
 The finished OS includes a `figment` command, an app icon and, where the

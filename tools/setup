@@ -14,4 +14,5 @@ echo "Server = $mirror/\$repo/os/\$arch" > "$root/etc/pacman.d/mirrorlist"
 sed -i -E 's/^CheckSpace/#CheckSpace/; s/^DownloadUser/#DownloadUser/' "$root/etc/pacman.conf"
 tools/shop bash -c 'pacman-key --init && pacman-key --populate archlinux &&
   pacman -Syu --noconfirm --needed --disable-sandbox archiso bubblewrap qemu-system-x86 qemu-img \
-    qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf python python-pytest python-pillow'
+    qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf python python-pytest python-pillow \
+    mingw-w64-gcc imagemagick'

@@ -148,7 +148,7 @@ def memory_gb():
 
 def can_render():
     """Enough processor and memory to model and render a wallpaper in a few minutes."""
-    return (os.cpu_count() or 1) >= 6 and memory_gb() >= 7.5
+    return (os.cpu_count() or 1) >= 6 and memory_gb() >= 11  # a 4K render peaks near 5 GB
 
 
 def is_laptop():

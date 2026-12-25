@@ -124,9 +124,14 @@ Figment finds every graphics chip and sets up drivers for each one, including la
 
 ## 🎨 Designed, not generated
 
-- **Real photographs.** Wallpapers come from 32 hand-picked pictures in Arch's own packages. The AI may not draw its own.
+- **Real photographs.** Wallpapers come from 32 hand-picked pictures in Arch's own packages. If your PC is fast enough
+  and you say yes, the AI can model one just for you in 3D instead.
 - **One idea, one accent colour, one icon set.** No glow, neon outlines, gradients or toy icons.
 - **It sees what it made**, and has to fix what is not good enough.
+
+<img src="docs/images/lake-3d.jpg" alt="A foggy mountain lake before sunrise, with one lit cabin window" width="100%">
+
+*Modelled in 3D by Claude with Figment's own rules, from one line: "A foggy mountain lake just before sunrise, very quiet."*
 
 ## 🔒 Built to be careful
 
@@ -146,11 +151,41 @@ Figment finds every graphics chip and sets up drivers for each one, including la
 You need a 64-bit Intel or AMD PC with UEFI, Secure Boot off, at least 4 GB of memory, a 20 GB disk, internet, and a
 Claude or ChatGPT account, a Google account for Antigravity, or an API key. A build uses some of your plan or credit.
 
-There is no ready-made download yet. On any 64-bit Linux with `bubblewrap`, `bsdtar` and `curl`, as root:
+### From Windows
+
+1. Download **[Figment-USB.exe](https://github.com/JazzyJJ0601/figment/releases/latest/download/Figment-USB.exe)** and
+   plug in a USB drive of 2 GB or more.
+2. Open it, pick the drive, and let it work. It downloads Figment, writes it, and checks every byte.
+3. Press **Restart into Figment**, then choose **Use a device** and your USB drive.
+
+<img src="docs/images/usb-maker.png" alt="The Figment USB maker" width="60%">
+
+> [!CAUTION]
+> The USB drive you pick is **wiped completely**. Copy anything you want to keep off it first.
+
+The program only lists USB drives and memory cards. Drives inside your computer never appear, a drive with Windows on it
+is refused, large drives need the word ERASE typed out, and "No" is always the default answer. It is new and not signed,
+so Windows may show a SmartScreen warning: choose "More info", then "Run anyway".
+
+### From Linux or a Mac
+
+Download [figment.iso](https://github.com/JazzyJJ0601/figment/releases/latest/download/figment.iso) and write it to a USB
+drive with a tool such as [balenaEtcher](https://etcher.balena.io).
+
+### Keeping Windows
+
+Figment can live beside Windows. Shrink your Windows drive to leave at least 20 GB free (Figment shows you how), then choose
+**Keep Windows**. It uses only the empty space, never writes to the Windows partitions, and gives you a menu at every start.
+If you use BitLocker, have your [recovery key](https://aka.ms/myrecoverykey) ready. Back up first, as with any new system.
+
+### Build it yourself
+
+On any 64-bit Linux with `bubblewrap`, `bsdtar` and `curl`, as root:
 
 ```bash
 tools/setup            # one time: a private toolchain inside work/
 tools/build-iso        # makes out/figment-*.iso
+tools/build-usb-maker  # makes out/Figment-USB.exe
 ```
 
 <details>
@@ -160,6 +195,7 @@ tools/build-iso        # makes out/figment-*.iso
 |---|---|
 | `src/figment` | The interface, interview, builder and helper: plain Python, no dependencies |
 | `iso` | The live image |
+| `usb` | The Windows USB maker: one C file, and its safety rules with tests |
 | `tools/vm`, `tools/walk` | Start a test VM and walk it through setup |
 | `tools/relay` | Let a test VM use your signed-in Claude without putting your login in it |
 | `tests` | Run with `tools/shop env PYTHONPATH=src python3 -m pytest tests` |

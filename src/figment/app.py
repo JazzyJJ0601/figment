@@ -58,7 +58,7 @@ class App:
     def welcome(self):
         self.t.message("Imagine it. Then boot it.",
                        "This little system will ask about the computer you have always wanted, then build it for you."
-                       "\n\nNothing on this computer changes until you approve the final design.", "welcome")
+                       "\n\nNothing on this computer changes until you approve the final design.", "welcome", settling=5)
         if not hardware.is_uefi():
             self.t.message("This computer started in legacy BIOS mode",
                            "Figment needs UEFI. Turn on UEFI boot in the firmware settings, then start again.",

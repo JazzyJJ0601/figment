@@ -167,14 +167,17 @@ class Terminal:
                 return first
             problem = "Those did not match. Try again."
 
-    def message(self, title, body="", step="", prompt="Press Enter to continue"):
+    def message(self, title, body="", step="", prompt="Press Enter to continue", settling=0):
+        """settling: how many times to redraw while the screen is still starting up."""
         self.header(step)
         self.write(BOLD + "\n".join(self.wrap(title)) + RESET + "\n\n" + "\n".join(self.wrap(body)) + "\n")
         if prompt:
             self.write(f"\n  {DIM}{prompt}{RESET}")
             with self.raw():
-                while self.key() != "enter":
-                    pass
+                while (k := self.key(1.5 if settling else None)) != "enter":
+                    if k is None and settling:
+                        load_font()
+                        return self.message(title, body, step, prompt, settling - 1)
 
     def busy(self, label, work, step=""):
         """Run work() behind a spinner. Exceptions pass through."""
