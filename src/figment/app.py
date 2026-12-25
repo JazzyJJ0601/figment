@@ -5,6 +5,7 @@ import pty
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -12,8 +13,9 @@ from . import disks, hardware, prompts
 from .agents import ALL, SETUP_HOME, AgentError, sandbox
 from .blueprint import TOPICS, check_blueprint, check_question, to_toml
 from .builder import MILESTONES, STATE, Builder
-from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block, load_font
+from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block, load_font, show_picture
 
+QR = "/run/figment-qr.png"
 KEYMAPS = [("English (US)", "us", "en_US.UTF-8"), ("English (UK)", "uk", "en_GB.UTF-8"),
            ("German", "de-latin1", "de_DE.UTF-8"), ("French", "fr-latin1", "fr_FR.UTF-8"),
            ("Spanish", "es", "es_ES.UTF-8"), ("Italian", "it", "it_IT.UTF-8"),
@@ -367,6 +369,14 @@ class App:
         self.build(self.blueprint())
 
 
+def show_qr():
+    try:
+        height = int(Path("/sys/class/graphics/fb0/virtual_size").read_text().split(",")[1])
+    except (OSError, ValueError):
+        return
+    show_picture(QR, corner=height * 45 // 100)
+
+
 def login_with_qr(agent):
     """Run the CLI's own login and draw a QR code for any link it prints."""
     seen, buffer = set(), bytearray()
@@ -378,9 +388,11 @@ def login_with_qr(agent):
         for url in re.findall(r"https://\S+(?=\s)", text):
             if url not in seen:
                 seen.add(url)
-                qr = subprocess.run(["qrencode", "-t", "UTF8", "-l", "L", "-m", "1", url], capture_output=True)
-                if qr.returncode == 0:
-                    data += b"\r\n" + qr.stdout.replace(b"\n", b"\r\n") + b"\r\nScan with your phone.\r\n"
+                made = subprocess.run(["qrencode", "-l", "L", "-m", "3", "-s", "8", "-o", QR, url], capture_output=True)
+                if made.returncode == 0:
+                    data += b"\r\nOr scan the square on the right with your phone.\r\n"
+                    # Drawn as a picture just after this text, because console fonts lack the block characters.
+                    threading.Timer(0.5, show_qr).start()
         return data
     old = dict(os.environ)
     Path(SETUP_HOME).mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -213,6 +213,8 @@ class Terminal:
 
 def load_font():
     """Terminus has every character the screens use; pick a readable size."""
+    # The graphics driver resets the font when it starts, so let it finish first.
+    subprocess.run(["udevadm", "settle", "--timeout=10"], capture_output=True)
     try:
         width = int(Path("/sys/class/graphics/fb0/virtual_size").read_text().split(",")[0])
     except (OSError, ValueError):
@@ -221,16 +223,24 @@ def load_font():
     subprocess.run(["setfont", f"ter-v{size}b"], capture_output=True)
 
 
-def show_picture(path, fb="fb0"):
-    """Paint an image straight onto the console. False if this screen cannot."""
+def show_picture(path, fb="fb0", corner=0):
+    """Paint an image straight onto the console. False if this screen cannot.
+
+    With corner, it becomes a square that many pixels wide at the bottom right, leaving the text beside it."""
     info = Path("/sys/class/graphics") / fb
     try:
         if not os.environ.get("TERM", "").startswith("linux") or (info / "bits_per_pixel").read_text().strip() != "32":
             return False
         width, height = map(int, (info / "virtual_size").read_text().split(","))
         stride = int((info / "stride").read_text())
+        left, top = 0, 0
+        if corner:
+            left, top = width - corner - 16, height - corner - 16
+            width = height = corner
+            if left < 0 or top < 0:
+                return False
         size = f"{width}x{height}"
-        raw = subprocess.run(["magick", str(path), "-resize", size, "-background", "black", "-gravity", "center",
+        raw = subprocess.run(["magick", str(path), "-filter", "point" if corner else "lanczos", "-resize", size, "-background", "black", "-gravity", "center",
                               "-extent", size, "-alpha", "off", "-depth", "8", "BGRA:-"],
                              capture_output=True, check=True, timeout=30).stdout
         row = width * 4
@@ -238,7 +248,7 @@ def show_picture(path, fb="fb0"):
             return False
         with open(f"/dev/{fb}", "wb", buffering=0) as screen:
             for y in range(height):
-                screen.seek(y * stride)
+                screen.seek((top + y) * stride + left * 4)
                 screen.write(raw[y * row:(y + 1) * row])
         return True
     except (OSError, ValueError, subprocess.SubprocessError):
