@@ -105,23 +105,33 @@ def live_disk():
     return "/dev/" + parent[0] if parent else source
 
 
+# --tree matters: without it, lsblk lists partitions beside their disk instead of
+# inside it, and a disk full of files would look empty.
+LSBLK = ["lsblk", "--json", "--bytes", "--tree", "-o",
+         "PATH,TYPE,SIZE,MODEL,RO,RM,PTTYPE,PARTLABEL,FSTYPE,LABEL,UUID,MOUNTPOINTS"]
+
+
 def disks(exclude=None):
-    out = subprocess.run(["lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,MODEL,RO,RM,PARTLABEL,FSTYPE,LABEL,MOUNTPOINTS"],
-                         capture_output=True, text=True, check=True).stdout
-    return parse_disks(out, exclude)
+    return parse_disks(subprocess.run(LSBLK, capture_output=True, text=True, check=True).stdout, exclude)
+
+
+def in_use(node):
+    """Mounted anywhere below, including inside encryption or RAID."""
+    return any(node.get("mountpoints") or []) or any(in_use(c) for c in node.get("children") or [])
 
 
 def parse_disks(text, exclude=None):
-    usable = []
-    for d in json.loads(text)["blockdevices"]:
+    usable, devices = [], json.loads(text)["blockdevices"]
+    if any(d["type"] == "part" for d in devices):
+        raise RuntimeError("Could not tell which partitions belong to which disk.")
+    for d in devices:
         name = os.path.basename(d["path"])
         if d["type"] != "disk" or d["ro"] or d["path"] == exclude or name.startswith(("zram", "loop", "fd", "ram")):
             continue
         parts = d.get("children") or []
-        mounted = any(m for p in [d, *parts] for m in (p.get("mountpoints") or []))
-        if not mounted and d["size"] >= 20 * 10**9:
+        if not in_use(d) and d["size"] >= 20 * 10**9:
             usable.append({"path": d["path"], "size": d["size"], "model": (d.get("model") or "Disk").strip(),
-                           "parts": parts})
+                           "has_data": bool(parts or d.get("fstype") or d.get("pttype"))})
     return usable
 
 

@@ -250,14 +250,18 @@ class BuildScreen:
 
     def __init__(self, term, title, names):
         self.t, self.title, self.names = term, title, names
-        self.done, self.now, self.finished = 0, "Getting ready", []
+        self.done, self.now, self.detail, self.finished = 0, "Getting ready", "", []
         self.peeks, self.log, self.started = [], [], time.time()
         self.pause = threading.Event()
 
     def activity(self, text):
-        self.now = text
+        self.now, self.detail = text, ""
 
     def note(self, line):
+        # Show which package is being handled, so long downloads look alive.
+        m = re.match(r"\s*(?:\S+\s)?(downloading|installing) (\S+?)\.\.\.$|\s*(\S+) downloading\.\.\.$", line)
+        if m:
+            self.detail = re.sub(r"(-[^-]+){3}$", "", m[3]) if m[3] else m[2]
         self.log = (self.log + [line])[-2000:]
 
     def complete(self, index, text):
@@ -283,7 +287,7 @@ class BuildScreen:
             out.append(line)
         minutes = int((time.time() - self.started) // 60)
         width = self.t.size()[0] - 12
-        out += ["", f"  {BOLD}Now{RESET}    {self.now[:width]}"]
+        out += ["", f"  {BOLD}Now{RESET}    {self.now[:width]}{DIM}{('  ' + self.detail)[:max(width - len(self.now), 0)]}{RESET}"]
         out += [f"  {GOOD}Done{RESET}   {f[:width]}" for f in self.finished]
         if self.peeks:
             p = self.peeks[-1]
@@ -326,7 +330,7 @@ class BuildScreen:
         spin, last = 0, None
         with self.t.raw():
             while thread.is_alive():
-                state = (self.done, self.now, len(self.peeks), self.pause.is_set(), spin // 4)
+                state = (self.done, self.now, self.detail, len(self.peeks), self.pause.is_set(), spin // 4)
                 if state != last:
                     self.draw(spin // 4)
                     last = state

@@ -153,9 +153,9 @@ class App:
             for d in found:
                 free = disks.largest_free(d["path"])
                 name = f"{d['model']} ({d['size'] // gb} GB, {d['path']})"
-                if d["parts"] and free >= 20 * gb:
+                if d["has_data"] and free >= 20 * gb:
                     choices.append((f"Use {free // gb} GB of free space on {name}", d, False))
-                choices.append((f"Use all of {name}" + (", ERASING what is on it" if d["parts"] else ""), d, True))
+                choices.append((f"Use all of {name}" + (", ERASING what is on it" if d["has_data"] else ""), d, True))
             pick = self.t.choose("Where should your OS live?", [c[0] for c in choices], "choose a place",
                                  "Nothing is written yet.", back=False)
             _, disk, erase = choices[pick]
@@ -172,7 +172,7 @@ class App:
             else:
                 self.secrets.pop("disk", None)
             self.facts.update(disk=disk["path"], disk_label=disk["model"], disk_size=disk["size"], erase=erase,
-                              has_data=bool(disk["parts"]))
+                              has_data=disk["has_data"])
             return
 
     def person(self):

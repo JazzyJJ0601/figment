@@ -127,3 +127,18 @@ def test_each_adapter_reads_its_cli(kind, output, monkeypatch):
     a = agents.ALL[kind]()
     monkeypatch.setattr(a, "_run", lambda args, prompt, timeout=900: output)
     assert a.reply("x") == "hello"
+
+
+def test_partitions_are_never_lost():
+    """Regression: a full disk was once reported as empty."""
+    assert "--tree" in hardware.LSBLK
+    disk = {"path": "/dev/sdb", "type": "disk", "size": 10**12, "ro": False, "mountpoints": [None]}
+    part = {"path": "/dev/sdb1", "type": "part", "size": 10**12, "ro": False, "mountpoints": [None]}
+    with pytest.raises(RuntimeError):
+        hardware.parse_disks(json.dumps({"blockdevices": [disk, part]}))
+    full = hardware.parse_disks(json.dumps({"blockdevices": [{**disk, "children": [part]}]}))
+    assert full[0]["has_data"]
+    whole = hardware.parse_disks(json.dumps({"blockdevices": [{**disk, "fstype": "ext4"}]}))
+    assert whole[0]["has_data"]
+    luks = {**part, "children": [{"path": "/dev/mapper/x", "type": "crypt", "mountpoints": ["/data"]}]}
+    assert not hardware.parse_disks(json.dumps({"blockdevices": [{**disk, "children": [luks]}]}))

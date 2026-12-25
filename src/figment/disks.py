@@ -4,6 +4,8 @@ import re
 import subprocess
 import time
 
+from .hardware import LSBLK
+
 EFI, ROOT = "FIGMENT_EFI", "FIGMENT_ROOT"
 MAPPER = "figment"
 SUBVOLUMES = {"@": "", "@home": "/home", "@log": "/var/log", "@pkg": "/var/cache/pacman/pkg",
@@ -23,7 +25,7 @@ def run(args, stdin=None):
 
 
 def partitions(disk):
-    data = json.loads(run(["lsblk", "-J", "-b", "-o", "PATH,TYPE,PARTLABEL,SIZE,UUID", disk]))
+    data = json.loads(run([*LSBLK, disk]))
     return [c for c in data["blockdevices"][0].get("children", []) if c["type"] == "part"]
 
 
