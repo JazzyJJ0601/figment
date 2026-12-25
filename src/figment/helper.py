@@ -93,7 +93,7 @@ def talk(request=""):
     if not Path(CLI_DIR, "bin", a.command).exists():
         print(f"Installing {a.name}...")
         subprocess.run(a.install_command(), check=True)
-    print("Saving a restore point...")
+    print("\033[2J\033[HSaving a restore point...")
     save_point()
     args = [a.command]
     if request:

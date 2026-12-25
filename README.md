@@ -32,13 +32,30 @@ This is **Drizzle**. Nobody designed it by hand. Someone told Figment:
 >
 > *"A rainy night in a neon city, but calm and cosy."*
 
-…answered twelve more questions, and got this:
+…answered twelve more questions, and got this, on a real photograph of a city at night:
 
 <div align="center">
-<img src="docs/images/desktop.png" alt="The Drizzle desktop, built by Figment" width="100%">
+<img src="docs/images/desktop.jpg" alt="The Drizzle desktop: a city at night over dark water, with a menu of eight line icons" width="100%">
 </div>
 
-<!-- GALLERY -->
+<table>
+<tr>
+<td width="50%"><img src="docs/images/writing.jpg" alt="Writing a story on a plain dark page"></td>
+<td width="50%"><img src="docs/images/files.jpg" alt="The file manager in the same style"></td>
+</tr>
+<tr>
+<td><b>Write.</b> "Just my words on a dark page", exactly as asked.</td>
+<td><b>Files.</b> The same type, icons and colours, all the way through.</td>
+</tr>
+<tr>
+<td><img src="docs/images/record.jpg" alt="Audacity in Drizzle's colours"></td>
+<td><img src="docs/images/helper.jpg" alt="The built-in Figment helper"></td>
+</tr>
+<tr>
+<td><b>Record.</b> A studio, one tap away.</td>
+<td><b>Help.</b> An AI that can fix the computer it built.</td>
+</tr>
+</table>
 
 *Real screenshots from a test virtual machine, designed by Claude through Figment.*
 
@@ -46,7 +63,8 @@ This is **Drizzle**. Nobody designed it by hand. Someone told Figment:
 
 ### 1. It interviews you
 
-Every question grows out of your last answer. Pick an option, type your own, or say "surprise me".
+Every question grows out of your last answer. Pick an option, type your own, or say "surprise me". At the end, add
+anything the questions missed, in your own words.
 
 <img src="docs/images/interview.png" alt="Figment asking a tailored question" width="100%">
 
@@ -61,7 +79,19 @@ Your whole OS on one page, in its real colours. Change anything. **No disk is to
 Ten milestones, live progress, and sneak peeks: real screenshots of your unfinished desktop, painted straight onto the
 text screen.
 
-<img src="docs/images/build.png" alt="Build milestones and a sneak peek" width="100%">
+**Then it looks at its own work.** Figment shows the AI those screenshots and asks what a strict art director would say.
+It improves the design and looks again, up to three times. If a change breaks anything, the working version comes back.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/first-try.jpg" alt="First try: harsh colours, menu covering the skyline"></td>
+<td width="50%"><img src="docs/images/after-review.jpg" alt="After review: natural light, menu resting on the water"></td>
+</tr>
+<tr>
+<td><b>First try.</b> Harsh colours, and the menu hides the city.</td>
+<td><b>After its own review.</b> Natural light, and the menu rests on the water.</td>
+</tr>
+</table>
 
 ### 4. You meet it
 
@@ -71,8 +101,6 @@ Reboot into a complete OS that was made for you.
 
 Type `figment` in any terminal. Your AI already knows your design and your hardware, and it has administrator access to
 fix whatever is left.
-
-<img src="docs/images/helper.png" alt="The built-in Figment helper" width="100%">
 
 | Command | What it does |
 |---|---|
@@ -93,6 +121,12 @@ Figment finds every graphics chip and sets up drivers for each one, including la
 | AMD | Mesa and Vulkan |
 | NVIDIA GTX 16, RTX 20 and newer | NVIDIA's current driver |
 | Older NVIDIA | Open-source driver, because NVIDIA's current one dropped these cards |
+
+## 🎨 Designed, not generated
+
+- **Real photographs.** Wallpapers come from 32 hand-picked pictures in Arch's own packages. The AI may not draw its own.
+- **One idea, one accent colour, one icon set.** No glow, neon outlines, gradients or toy icons.
+- **It sees what it made**, and has to fix what is not good enough.
 
 ## 🔒 Built to be careful
 
@@ -134,4 +168,5 @@ tools/build-iso        # makes out/figment-*.iso
 
 ## 📜 Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The city photograph in the screenshots comes from
+[Budgie Backgrounds](https://github.com/BuddiesOfBudgie/budgie-backgrounds) (CC0).
