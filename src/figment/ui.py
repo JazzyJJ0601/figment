@@ -18,13 +18,26 @@ ACCENT, GOOD, WARN = "\033[95m", "\033[92m", "\033[93m"
 BACK, SURPRISE = object(), object()
 
 
+# Console colours the interface does not use, free to be redefined as swatches.
+SLOTS, slot_of = (31, 32, 33, 34, 35, 36, 91, 94, 96), {}
+
+
 def colour_block(hex_colour, width=6):
-    r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
-    return f"\033[48;2;{r};{g};{b}m{' ' * width}{RESET}"
+    """A swatch in the true colour, even on a 16-colour Linux console."""
+    if os.environ.get("TERM") != "linux":
+        r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+        return f"\033[48;2;{r};{g};{b}m{' ' * width}{RESET}"
+    if hex_colour not in slot_of:
+        if len(slot_of) == len(SLOTS):
+            slot_of.clear()
+        slot_of[hex_colour] = SLOTS[len(slot_of)]
+    code = slot_of[hex_colour]
+    index = code - 30 if code < 40 else code - 82
+    return f"\033]P{index:X}{hex_colour[1:]}\033[{code}m{'█' * width}{RESET}"
 
 
 def visible(text):
-    return len(re.sub(r"\033\[[0-9;]*m", "", text))
+    return len(re.sub(r"\033(\[[0-9;]*m|\]P[0-9A-Fa-f]{7})", "", text))
 
 
 class Terminal:
@@ -115,6 +128,10 @@ class Terminal:
                         at = int(k) - 1
                     elif other:
                         typed += k
+                    else:
+                        # In long lists, a letter jumps to the next match.
+                        order = [*range(at + 1, len(rows)), *range(at + 1)]
+                        at = next((n for n in order if rows[n][0].lower().startswith(k.lower())), at)
 
     def ask(self, title, step="", note="", secret=False, default=""):
         typed = ""
@@ -192,6 +209,16 @@ class Terminal:
                 if k in ("enter", "esc"):
                     return
                 top = max(0, min(top + {"up": -1, "down": 1, " ": room}.get(k, 0), max(len(lines) - room, 0)))
+
+
+def load_font():
+    """Terminus has every character the screens use; pick a readable size."""
+    try:
+        width = int(Path("/sys/class/graphics/fb0/virtual_size").read_text().split(",")[0])
+    except (OSError, ValueError):
+        width = 0
+    size = 32 if width >= 3000 else 24 if width >= 1900 else 16
+    subprocess.run(["setfont", f"ter-v{size}b"], capture_output=True)
 
 
 def show_picture(path, fb="fb0"):

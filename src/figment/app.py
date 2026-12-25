@@ -12,7 +12,7 @@ from . import disks, hardware, prompts
 from .agents import ALL, SETUP_HOME, AgentError, sandbox
 from .blueprint import TOPICS, check_blueprint, check_question, to_toml
 from .builder import MILESTONES, STATE, Builder
-from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block
+from .ui import ACCENT, BACK, BOLD, DIM, RESET, SURPRISE, BuildScreen, Terminal, colour_block, load_font
 
 KEYMAPS = [("English (US)", "us", "en_US.UTF-8"), ("English (UK)", "uk", "en_GB.UTF-8"),
            ("German", "de-latin1", "de_DE.UTF-8"), ("French", "fr-latin1", "fr_FR.UTF-8"),
@@ -384,6 +384,7 @@ def login_with_qr(agent):
 
 
 def main():
+    load_font()
     try:
         App().run()
     except KeyboardInterrupt:

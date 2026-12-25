@@ -78,7 +78,7 @@ def check_blueprint(b):
         raise Invalid("'palette' must be 3 to 8 colours like #1a2b3c")
     if not all(isinstance(a, str) for a in clean["apps"]):
         raise Invalid("'apps' must be a list of strings")
-    clean["apps"] = [printable(a, 80) for a in clean["apps"]]
+    clean["apps"] = [printable(a, 160) for a in clean["apps"]]
     return clean
 
 

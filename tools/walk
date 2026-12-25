@@ -1,0 +1,10 @@
+#!/bin/bash
+# Walk a test VM through setup with the pretend AI. Usage: tools/walk [disk passphrase]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+lock=(k:2 k:ret w:1)
+[ $# = 0 ] || lock=(k:1 k:ret w:1 "t:$1" k:ret w:.5 "t:$1" k:ret w:1)
+answers=(); for _ in 1 2 3 4 5 6 7 8 9; do answers+=(k:ret w:1.5); done
+exec tools/shop python3 tools/vm.py k:ret w:1 k:2 k:ret w:6 k:6 k:ret w:1 t:l k:ret w:3 k:ret w:1 "${lock[@]}" \
+  t:sam k:ret w:.5 t:test-pass k:ret w:.5 t:test-pass k:ret w:2.5 "${answers[@]}" w:2 s:blueprint \
+  k:ret w:1 k:ret w:1 t:nvme0n1 s:confirm k:ret w:2 s:build
