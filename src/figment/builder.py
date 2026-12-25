@@ -1,4 +1,5 @@
 """Builds the approved OS, one checked milestone at a time."""
+import base64
 import hashlib
 import json
 import os
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from . import disks, hardware, prompts
 from .agents import CLI_DIR, SETUP_HOME, AgentError
-from .blueprint import Invalid, check_plan, to_toml
+from .blueprint import Invalid, check_plan, check_review, to_toml
 
 BASE = ["base", "linux", "linux-firmware", "btrfs-progs", "dosfstools", "cryptsetup", "sudo", "networkmanager",
         "nano", "man-db", "git", "nodejs", "npm", "python", "bubblewrap", "zram-generator", "terminus-font",
@@ -22,6 +23,8 @@ GUARDED = ["/etc/fstab", "/etc/crypttab", "/etc/sudoers", "/etc/sudoers.d/figmen
            "/boot/loader/entries/figment.conf"]
 MILESTONES = ["Prepare disk", "Base system", "Boot loader", "Your account", "Graphics and sound", "Desktop",
               "Look and feel", "Your apps", "Built-in helper", "Self-test"]
+# How often the AI looks at real screenshots of each part and improves it.
+REVIEWS = {"look": 3, "apps": 1}
 STATE = "var/lib/figment/state.json"
 # Enough to configure a system, not enough to mount disks or load modules.
 DROPPED = ["CAP_SYS_ADMIN", "CAP_MKNOD", "CAP_SYS_RAWIO", "CAP_SYS_MODULE", "CAP_SYS_BOOT", "CAP_SYS_PTRACE",
@@ -32,11 +35,19 @@ class BuildError(RuntimeError):
     pass
 
 
+def small(picture):
+    """A JPEG copy, because a photographic PNG can be too big to send."""
+    jpg = str(Path(picture).with_suffix(".jpg"))
+    made = subprocess.run(["magick", picture, "-quality", "92", jpg], capture_output=True).returncode == 0
+    return jpg if made else picture
+
+
 class Builder:
     def __init__(self, blueprint, facts, agent, screen, secrets=None, layout=None, done=0, target="/mnt"):
         self.b, self.facts, self.agent, self.screen = blueprint, facts, agent, screen
         self.secrets, self.layout, self.done = secrets or {}, layout, done
         self.target, self.leftovers = Path(target), []
+        self.made = {"files": [], "commands": []}    # what the AI has written so far
         self.user = facts["user"]
         self.steps = [self.disk, self.base, self.boot, self.account, self.graphics, self.desktop, self.look,
                       self.apps, self.helper, self.selftest]
@@ -92,6 +103,8 @@ class Builder:
 
     def install(self, packages):
         if packages:
+            # Nothing else installs here, so a lock can only be left over from a power cut.
+            (self.target / "var/lib/pacman/db.lck").unlink(missing_ok=True)
             self.box(["stdbuf", "-oL", "pacman", "-S", "--noconfirm", "--needed", "--disable-sandbox", "--", *packages])
 
     def enable(self, *services):
@@ -118,7 +131,7 @@ class Builder:
 
     def save(self):
         self.write(STATE, json.dumps({"done": self.done, "total": len(MILESTONES), "blueprint": self.b,
-                                      "facts": self.facts, "leftovers": self.leftovers}), 0o600)
+                                      "facts": self.facts, "leftovers": self.leftovers, "made": self.made}), 0o600)
 
     def disk(self):
         self.screen.activity("Setting up the disk")
@@ -192,7 +205,7 @@ class Builder:
         self.box(["chpasswd"], stdin=f"{self.user}:{self.secrets['user']}\n")
         # Root has no password of its own; sudo asks for the user's.
         self.box(["passwd", "--lock", "root"])
-        self.write("/etc/sudoers.d/figment", "%wheel ALL=(ALL:ALL) ALL\n", 0o440)
+        self.write("/etc/sudoers.d/figment", "Defaults lecture=never\n%wheel ALL=(ALL:ALL) ALL\n", 0o440)
         self.box(["visudo", "--check"])
         return "Account created"
 
@@ -262,11 +275,17 @@ class Builder:
     def design(self, slug, brief, check, attempts=4):
         """Ask for a plan, apply it, check it. Undo and ask again on failure."""
         point, problem = f"before-{slug}", ""
-        disks.snapshot(point, str(self.target))
+        if disks.has_snapshot(point, str(self.target)):
+            # This part was cut short, perhaps halfway through installing something.
+            self.screen.activity("Rewinding to before the interruption")
+            disks.restore(self.layout, point, str(self.target))
+        else:
+            disks.snapshot(point, str(self.target))
         for attempt in range(attempts):
             self.screen.activity(f"{self.agent.name} is designing this part" if not attempt else
                                  f"{self.agent.name} is fixing a problem (try {attempt + 1})")
-            plan = self.agent.ask(prompts.milestone(brief, self.b, self.facts, self.installed(), problem), check_plan)
+            plan = self.agent.ask(prompts.milestone(brief, self.b, self.facts, self.installed(), problem,
+                                                     self.so_far()), check_plan)
             try:
                 self.apply(plan)
                 check()
@@ -276,11 +295,63 @@ class Builder:
                 self.screen.activity("Undoing that attempt")
                 disks.restore(self.layout, point, str(self.target))
                 continue
-            picture = self.screenshot(slug, plan["preview"]) if plan["preview"] else None
-            self.screen.peek(plan["peek"]["title"], plan["peek"]["lines"],
-                             self.b["palette"] if slug in ("desktop", "look") else (), picture)
+            self.remember(plan)
+            pictures = self.screenshot(slug, plan["preview"]) if plan["preview"] else []
+            self.show(slug, plan["peek"], pictures)
+            if pictures and self.agent.can_see:
+                self.polish(slug, brief, check, plan, pictures)
             return plan["summary"]
         raise BuildError(f"{self.agent.name} could not finish this part. Last problem:\n{problem}")
+
+    def show(self, slug, peek, pictures):
+        self.screen.peek(peek["title"], peek["lines"], self.b["palette"] if slug in ("desktop", "look") else (),
+                         pictures[-1] if pictures else None)
+
+    def remember(self, plan):
+        self.made["files"] += [f["path"] for f in plan["files"] if f["path"] not in self.made["files"]]
+        self.made["commands"] += plan["commands"]
+
+    def so_far(self):
+        files, room = {}, 150_000
+        for path in self.made["files"]:
+            p = self.target / path.lstrip("/")
+            # A link could lead out of the new system, so only plain files are read.
+            if p.is_file() and p.resolve() == self.target.resolve() / path.lstrip("/"):
+                text = p.read_text(errors="replace")
+                if len(text) <= room:
+                    files[path], room = text, room - len(text)
+        return prompts.made(files, self.made["commands"])
+
+    def polish(self, slug, brief, check, plan, pictures):
+        """Show the AI its own work and let it improve it. The working version is always kept."""
+        point, preview, problem = f"polish-{slug}", plan["preview"], ""
+        for again in range(REVIEWS.get(slug, 0)):
+            self.screen.activity(f"{self.agent.name} is looking at the result with fresh eyes")
+            try:
+                better = self.agent.ask(prompts.review(brief, self.b, self.facts, self.installed(), self.so_far(),
+                                                       problem), check_review, pictures=[small(p) for p in pictures])
+            except AgentError as e:
+                self.screen.note(f"No review this time: {e}")
+                return
+            if better is None:
+                return
+            disks.snapshot(point, str(self.target))
+            try:
+                self.apply(better)
+                check()
+                preview = better["preview"] or preview
+                shots = self.screenshot(f"{slug}-{again + 2}", preview)
+                if not shots:
+                    raise BuildError("The desktop no longer started for its screenshot.")
+            except (BuildError, Invalid) as e:
+                problem = str(e)[-3000:]
+                self.screen.note("!! " + problem)
+                self.screen.activity("Keeping the earlier version")
+                disks.restore(self.layout, point, str(self.target))
+                continue
+            problem, pictures = "", shots
+            self.remember(better)
+            self.show(slug, better["peek"], pictures)
 
     def installed(self):
         return self.box(["pacman", "-Qqe"]).split()
@@ -306,34 +377,42 @@ class Builder:
     def screenshot(self, slug, preview):
         """Start the new desktop off-screen and photograph it. Failure is fine."""
         self.screen.activity("Taking a sneak peek")
-        tools = {"wlroots": ["grim"], "x11": ["xorg-server-xvfb", "imagemagick"]}[preview["kind"]]
-        shot = "/run/peek/shot.png"
+        tools = {"wlroots": ["grim", "wlr-randr"], "x11": ["xorg-server-xvfb", "imagemagick"]}[preview["kind"]]
+        shot, busy = "/run/peek/1.png", "/run/peek/2.png"
+        scene = f"({preview['scene']}\n) >/dev/null 2>&1 & sleep 9; " if preview["scene"].strip() else ""
         inside = {
-            "wlroots": f"({preview['command']}) & for i in $(seq 20); do sleep 1; "
-                       "s=$(ls $XDG_RUNTIME_DIR | grep -m1 -E '^wayland-[0-9]+$') && break; done; sleep 6; "
-                       f"WAYLAND_DISPLAY=$s grim {shot}",
-            "x11": "Xvfb :7 -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:7; "
-                   f"({preview['command']}) & sleep 9; import -window root {shot}",
+            # The screen starts small, so enlarge it before anything opens and measures it.
+            "wlroots": f"({preview['command']}) & for i in $(seq 400); do sleep 0.05; "
+                       "s=$(ls $XDG_RUNTIME_DIR | grep -m1 -E '^wayland-[0-9]+$') && break; done; "
+                       "export WAYLAND_DISPLAY=$s; for i in $(seq 100); do "
+                       "o=$(wlr-randr | head -n1 | cut -d' ' -f1) && [ \"$o\" ] && "
+                       "wlr-randr --output $o --custom-mode 1920x1080 && break; sleep 0.05; done; "
+                       f"sleep 8; grim {shot}; " + (f"{scene} grim {busy}" if scene else ""),
+            "x11": "Xvfb :7 -screen 0 1920x1080x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:7; "
+                   f"({preview['command']}) & sleep 9; import -window root {shot}; "
+                   + (f"{scene} import -window root {busy}" if scene else ""),
         }[preview["kind"]]
         script = "install -d -m 700 -o \"$1\" /run/peek && " \
-                 'timeout 60 runuser -u "$1" -- env HOME="/home/$1" XDG_RUNTIME_DIR=/run/peek ' \
+                 'timeout 100 runuser -u "$1" -- env HOME="/home/$1" XDG_RUNTIME_DIR=/run/peek ' \
                  'dbus-run-session -- bash -c "$2" >/run/peek.log 2>&1; ' \
-                 f'[ -s {shot} ] || {{ tail -n 15 /run/peek.log; exit 1; }}; base64 -w0 {shot}'
+                 f'[ -s {shot} ] || {{ tail -n 15 /run/peek.log; exit 1; }}; ' \
+                 'for i in /run/peek/[12].png; do echo "PNG:$(base64 -w0 $i)"; done'
         env = {"WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
         try:
             self.install(tools)
-            import base64
-            data = base64.b64decode(self.box(["bash", "-c", script, "sh", self.user, inside], trusted=False, env=env,
-                                             timeout=90).splitlines()[-1], validate=True)
-            if not data.startswith(b"\x89PNG"):
-                return None
-            path = Path("/run/figment") / f"peek-{slug}.png"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-            return str(path)
+            out = self.box(["bash", "-c", script, "sh", self.user, inside], trusted=False, env=env, timeout=130)
+            pictures = []
+            for n, line in enumerate(x[4:] for x in out.splitlines() if x.startswith("PNG:")):
+                data = base64.b64decode(line, validate=True)
+                if data.startswith(b"\x89PNG"):
+                    path = Path("/run/figment") / f"peek-{slug}-{n + 1}.png"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+                    pictures.append(str(path))
+            return pictures
         except (BuildError, ValueError, IndexError) as e:
             self.screen.note(f"No screenshot this time: {str(e)[-900:]}")
-            return None
+            return []
 
     # Finishing
 
@@ -418,6 +497,7 @@ class Builder:
                 self.leftovers += found
         for p in ("desktop", "look", "apps", "repair"):
             disks.drop_snapshot(f"before-{p}", str(self.target))
+            disks.drop_snapshot(f"polish-{p}", str(self.target))
         if any(x in " ".join(found) for x in ("/boot/", "fstab")):
             raise BuildError("It would not start properly yet:\n" + "\n".join(found))
         disks.snapshot("first-day", str(self.target))

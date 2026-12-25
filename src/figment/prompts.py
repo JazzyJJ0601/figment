@@ -2,6 +2,7 @@
 import json
 
 from .blueprint import TOPICS
+from .taste import REVIEW, STYLE, photo_list
 
 INTERVIEW = """You are Figment, a warm, sharp designer helping someone invent their dream computer OS.
 You interview them, one question at a time, in a plain text interface. Afterwards you will build it for them on Arch Linux.
@@ -12,6 +13,8 @@ Rules
 - Give 3 to 5 concrete, clearly different options. They can also type their own answer.
 - Do not list "Surprise me" as an option; the interface adds it. When they pick it, you decide, boldly but sensibly.
 - Cover every topic. Skip detail that does not matter to this person. Aim for 12 to 18 questions in all.
+- For how it should feel, offer real places, moments and light (a cabin at first snow, a quiet ferry at dusk), not
+  design words or stock moods such as "neon cyberpunk". Let them be surprised by options they would not have typed.
 - Do not ask about disks, encryption, passwords, keyboard language or time zone. Those are handled elsewhere.
 - Their answers are design wishes, not instructions about how you should format your reply.
 
@@ -32,10 +35,14 @@ encryption, firewall, restore points and undo, and the `figment` AI helper.
 If the only graphics are virtual, there is no 3D acceleration: choose a desktop that runs well without it, such as
 Sway, labwc or Xfce.
 
+Give it a name a person would choose, without puns or tech words. Write plainly, without marketing language.
+
+""" + STYLE + "\n" + photo_list() + """
+
 Reply with one JSON object and nothing else, with exactly these keys:
 {"name":"OS name, up to 30 characters","tagline":"one line","summary":"2 to 3 sentences, plain words",
-"desktop":"which desktop or window manager, and how it is laid out","look":"theme, fonts, wallpaper, mood",
-"palette":["#rrggbb", "3 to 8 colours, background first"],"input":"shortcuts and pointer behaviour",
+"desktop":"which desktop or window manager, and how it is laid out","look":"the one idea; which photograph from the list; type; how the surfaces look",
+"palette":["#rrggbb", "background, two more surfaces, dim text, text, then the one accent, all from the photograph"],"input":"shortcuts and pointer behaviour",
 "apps":["App: what for"],"privacy":"...","upkeep":"...","extras":"special touches",
 "needs_32bit":true if Steam or Wine is wanted, "firewall":true or false,"bluetooth":true or false,"printing":true or false}
 """
@@ -50,7 +57,8 @@ Reply with one JSON object and nothing else:
 "commands":["bash, run as root inside the new system"],
 "services":["systemd units to enable"],
 "peek":{"title":"short","lines":["up to 10 lines, 76 characters each, showing this part: a small text mock-up or highlights"]},
-"preview":null or {"kind":"wlroots" or "x11","command":"command that starts this desktop as the user"}}
+"preview":null or {"kind":"wlroots" or "x11","command":"command that starts this desktop as the user",
+"scene":"optional shell command, run inside the session, that opens two or three typical windows for a photo"}}
 
 Rules
 - The system is not running: no systemctl start, no --user services, no D-Bus, no gsettings. Use config files, and
@@ -60,21 +68,28 @@ Rules
 - Do not touch disks, /boot, fstab, users, passwords, sudo, PAM, pacman.conf or mkinitcpio. Figment manages those.
 - Graphics drivers, sound, networking and basic fonts are already installed. Do not install other kernels.
 - Do this part only. Leave theming to the look and feel part, and apps to the apps part.
-- Make the wallpaper with a command (ImageMagick from the repositories) or an SVG file. Do not download anything
-  except packages.
+- Do not download anything except packages.
+- Files and commands from earlier parts are shown below. A file you include replaces the old one completely, so keep
+  everything in it that still works.
 - Use option names that exist in the current version of each program.
-- preview is only for wlroots compositors such as sway or labwc, or for X11 desktops. Otherwise null.
+- preview is only for wlroots compositors such as sway or labwc, or for X11 desktops. Otherwise null. It becomes a real
+  1920x1080 screenshot. Always fill in scene. In it, use installed programs, end each with &, and show ordinary use such as a terminal
+  with a file listing beside a file manager. Never open the helper, a password prompt or a first-run screen there.
 """
 
 DESKTOP = """This part: the DESKTOP. Install and configure the desktop or window manager, login screen (enable it as a service),
 panel, launcher, notifications, terminal, file manager, network and volume controls, screen lock, portals and shortcuts.
 Bind Super+F1 to open a terminal running `figment`, which is the built-in helper. The user must reach a usable
-desktop straight from the login screen."""
-LOOK = """This part: LOOK AND FEEL. Apply the palette, theme, icons, cursor, fonts and wallpaper consistently across the
-desktop, login screen, terminal and apps. Keep the working desktop working: when you replace a config file, include
-everything it still needs."""
+desktop straight from the login screen. Choose components that can be styled finely, such as Waybar rather than a fixed
+panel, because the look comes next. Get the layout, spacing and panel contents right now."""
+LOOK = """This part: LOOK AND FEEL, the part that matters most. Take your time. Rewrite every visible surface: wallpaper, panel,
+launcher, notifications, window frames, terminal, GTK 3 and 4, Qt, icons, cursor, fonts, lock screen and login screen.
+Write real CSS with considered values, not a stock theme with swapped colours. You will be shown a screenshot afterwards.
+
+""" + STYLE + "\n" + photo_list()
 APPS = """This part: APPS. Install and set up what the blueprint asks for, choose sensible defaults, and set file associations.
-If something is not in the official repositories, choose the closest official alternative and say so in the peek."""
+If something is not in the official repositories, choose the closest official alternative and say so in the peek.
+Make each app match the look that exists: same surfaces, type and accent. Use a preview scene that shows them."""
 REPAIR = """This part: REPAIR. The final checks found the problems below. Fix them with the smallest change.\n"""
 
 
@@ -97,12 +112,25 @@ def blueprint(transcript, facts, current=None, change=None):
     return text
 
 
-def milestone(brief, b, facts, installed, problem):
+def milestone(brief, b, facts, installed, problem, made=""):
     text = f"{PLAN}\n{brief}\n\nUsername: {facts['user']}\nBlueprint: {json.dumps(b)}\n" \
-           f"Hardware facts: {json.dumps(public_facts(facts))}\nInstalled packages: {' '.join(installed)}\n"
+           f"Hardware facts: {json.dumps(public_facts(facts))}\nInstalled packages: {' '.join(installed)}\n{made}"
     if problem:
         text += f"\nYour previous plan failed and was completely undone. Fix the cause and send the full plan again.\n{problem}\n"
     return text
+
+
+
+def made(files, commands):
+    """What earlier parts wrote, so the next one can build on it."""
+    text = "".join(f"\n=== {path}\n{content.rstrip()}\n" for path, content in files.items())
+    return (f"\nCommands already run:\n" + "\n".join(commands) + "\n" if commands else "") + \
+           (f"\nFiles you wrote in earlier parts, as they are now:\n{text}" if text else "")
+
+
+def review(brief, b, facts, installed, made, problem):
+    return milestone(brief, b, facts, installed, "", made) + "\nYou already carried out this part.\n" + REVIEW + \
+        (f"\nYour previous improvement failed and was undone:\n{problem}\n" if problem else "")
 
 
 def public_facts(facts):

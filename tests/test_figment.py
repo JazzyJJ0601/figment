@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from figment import agents, blueprint, hardware, prompts
+from figment import agents, blueprint, builder, hardware, prompts
 from figment.pretend import BLUEPRINT, Pretend
 
 
@@ -80,7 +80,7 @@ def test_bad_reply_is_retried_with_the_reason():
     class Flaky(agents.Agent):
         name, prompts = "Flaky", []
 
-        def reply(self, prompt):
+        def reply(self, prompt, pictures=()):
             self.prompts.append(prompt)
             return "nope" if len(self.prompts) == 1 else 'ok {"a": 1}'
     a = Flaky()
@@ -121,7 +121,7 @@ def test_setup_sandbox_hides_disks_and_passwords(tmp_path):
 
 
 @pytest.mark.parametrize("kind,output", [
-    ("claude", '{"is_error": false, "result": "hello"}'), ("codex", "hello"),
+    ("claude", '{"type": "result", "is_error": false, "result": "hello"}'), ("codex", "hello"),
     ("antigravity", '{"status": "SUCCESS", "response": "hello"}')])
 def test_each_adapter_reads_its_cli(kind, output, monkeypatch):
     a = agents.ALL[kind]()
@@ -142,3 +142,78 @@ def test_partitions_are_never_lost():
     assert whole[0]["has_data"]
     luks = {**part, "children": [{"path": "/dev/mapper/x", "type": "crypt", "mountpoints": ["/data"]}]}
     assert not hardware.parse_disks(json.dumps({"blockdevices": [{**disk, "children": [luks]}]}))
+
+
+def test_review_accepts_happy_or_a_plan():
+    assert blueprint.check_review({"good": True}) is None
+    assert blueprint.check_review({"summary": "Calmer bar"})["summary"] == "Calmer bar"
+
+
+def test_claude_gets_pictures_and_answers(tmp_path, monkeypatch):
+    shot = tmp_path / "a.jpg"
+    shot.write_bytes(b"picture")
+    claude, sent = agents.Claude(), []
+    monkeypatch.setattr(claude, "_run", lambda args, prompt: sent.append(json.loads(prompt)) or
+                        '{"type":"system"}\n{"type":"result","is_error":false,"result":"hello"}\n')
+    assert claude.reply("look", [str(shot)]) == "hello"
+    image, text = sent[0]["message"]["content"]
+    assert image["source"]["media_type"] == "image/jpeg" and text["text"] == "look"
+
+
+def test_photos_are_listed_and_later_parts_see_earlier_files():
+    facts = {"user": "sam", "gpus": []}
+    made = prompts.made({"/etc/greetd/config.toml": "vt = 1"}, ["true"])
+    text = prompts.milestone(prompts.LOOK, BLUEPRINT, facts, ["sway"], "", made)
+    assert "/usr/share/backgrounds/Snow-Capped Mountain.jpg" in text and "vt = 1" in text
+    assert "elementary-wallpapers" in prompts.blueprint([], facts)
+
+
+class Stage:
+    """Enough of a Builder to try the review loop without a disk."""
+
+    def __init__(self, monkeypatch, replies, broken=()):
+        self.events = []
+        b = self.b = builder.Builder(BLUEPRINT, {"user": "sam", "gpus": []}, agents.Claude(), self)
+        monkeypatch.setattr(b.agent, "ask", lambda prompt, check, pictures: check(replies.pop(0)))
+        monkeypatch.setattr(b, "apply", lambda plan: self.apply(plan, broken))
+        monkeypatch.setattr(b, "installed", lambda: [])
+        monkeypatch.setattr(b, "screenshot", lambda slug, preview: [slug + ".png"])
+        monkeypatch.setattr(builder, "small", lambda p: p)
+        monkeypatch.setattr(builder.disks, "snapshot", lambda *a: self.events.append("saved"))
+        monkeypatch.setattr(builder.disks, "restore", lambda *a: self.events.append("restored"))
+
+    def apply(self, plan, broken):
+        self.events.append(plan["summary"])
+        if plan["summary"] in broken:
+            raise builder.BuildError("no")
+
+    def polish(self):
+        plan = {"preview": {"kind": "wlroots", "command": "sway", "scene": ""}}
+        self.b.polish("look", "", lambda: None, plan, ["1.png"])
+        return self.events
+
+    def peek(self, *args):
+        self.events.append(args[3])
+
+    def activity(self, text):
+        pass
+
+    note = activity
+
+
+def test_review_improves_then_stops(monkeypatch):
+    stage = Stage(monkeypatch, [{"summary": "calmer"}, {"good": True}])
+    assert stage.polish() == ["saved", "calmer", "look-2.png"]
+
+
+def test_failed_improvement_keeps_the_earlier_version(monkeypatch):
+    stage = Stage(monkeypatch, [{"summary": "bad"}, {"good": True}], broken=["bad"])
+    assert stage.polish() == ["saved", "bad", "restored"]
+    assert stage.b.made["files"] == []
+
+
+def test_only_whole_restore_points_count(tmp_path):
+    (tmp_path / ".snapshots/before-look/root").mkdir(parents=True)
+    assert not builder.disks.has_snapshot("before-look", str(tmp_path))
+    (tmp_path / ".snapshots/before-look/home").mkdir()
+    assert builder.disks.has_snapshot("before-look", str(tmp_path))

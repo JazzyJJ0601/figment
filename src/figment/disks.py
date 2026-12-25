@@ -1,5 +1,6 @@
 """Partitioning, encryption and mounts. The AI never reaches this module."""
 import json
+import os
 import re
 import subprocess
 import time
@@ -127,6 +128,10 @@ def snapshot(name, target="/mnt"):
     run(["mkdir", "-p", base])
     run(["btrfs", "subvolume", "snapshot", "-r", target or "/", f"{base}/root"])
     run(["btrfs", "subvolume", "snapshot", "-r", f"{target}/home", f"{base}/home"])
+
+
+def has_snapshot(name, target="/mnt"):
+    return all(os.path.isdir(f"{target}/.snapshots/{name}/{part}") for part in SAVED.values())
 
 
 def delete_subvolume(path):

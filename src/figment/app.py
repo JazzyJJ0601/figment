@@ -270,7 +270,7 @@ class App:
 
     # Build
 
-    def build(self, b, layout=None, done=0, screen=None):
+    def build(self, b, layout=None, done=0, made=None, screen=None):
         plan = hardware.driver_plan(hardware.gpus())
         self.facts.update(needs_32bit=b["needs_32bit"], early_kms=plan.early_kms,
                           hostname=re.sub(r"[^a-z0-9]+", "-", b["name"].lower()).strip("-") or "figment",
@@ -280,6 +280,7 @@ class App:
             self.facts["kernel_extra"] = " console=tty0 console=ttyS0"
         screen = BuildScreen(self.t, b["name"], MILESTONES)
         builder = Builder(b, self.facts, self.agent, screen, self.secrets, layout, done)
+        builder.made = made or builder.made
         while True:
             try:
                 leftovers = screen.run(builder.build)
@@ -337,7 +338,7 @@ class App:
                     [f"Yes, {state['done']} of {state['total']} parts are done", "No, start fresh"], back=False) == 0:
                 self.facts = state["facts"]
                 self.choose_agent()
-                self.build(state["blueprint"], layout, state["done"])
+                self.build(state["blueprint"], layout, state["done"], state.get("made"))
                 return True
         except (OSError, ValueError, KeyError, disks.DiskError):
             pass

@@ -1,7 +1,9 @@
 """One small adapter per AI CLI. During setup they only answer; they get no tools."""
+import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -32,6 +34,7 @@ class Agent:
     key = name = package = command = env_key = ""
     login_command = None      # None means API key only
     login_note = ""
+    can_see = False           # accepts pictures
     credentials = ()          # paths under $HOME, copied to the new OS only with consent
 
     def __init__(self):
@@ -65,14 +68,14 @@ class Agent:
             text = text.replace(value, "[hidden]")
         return re.sub(r"\b(sk-[\w-]{12,}|AIza[\w-]{20,})", "[hidden]", text)
 
-    def reply(self, prompt):
+    def reply(self, prompt, pictures=()):
         raise NotImplementedError
 
-    def ask(self, prompt, check, attempts=3):
+    def ask(self, prompt, check, attempts=3, pictures=()):
         """Ask for JSON and hand validation errors back until it is usable."""
         problem = ""
         for _ in range(attempts):
-            text = self.reply(prompt + problem)
+            text = self.reply(prompt + problem, pictures)
             try:
                 return check(extract_json(text))
             except Invalid as e:
@@ -84,19 +87,35 @@ def e_text(problem):
     return problem.split("rejected: ", 1)[-1].split("\n", 1)[0]
 
 
+def media_type(path):
+    return "image/jpeg" if str(path).endswith(".jpg") else "image/png"
+
+
 class Claude(Agent):
     key, name, command = "claude", "Claude", "claude"
     package, env_key = "@anthropic-ai/claude-code", "ANTHROPIC_API_KEY"
     login_command = ["claude", "auth", "login"]
     login_note = "After approving on your phone, type the code it gives you here."
     credentials = (".claude/.credentials.json",)
+    can_see = True
+    model = "claude-opus-5-6"
+    args = ["claude", "-p", "--model", model, "--fallback-model", "opus,sonnet", "--tools", "", "--strict-mcp-config",
+            "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 
-    def reply(self, prompt):
-        out = self._run(["claude", "-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-                         "--output-format", "json"], prompt)
-        try:
-            data = json.loads(out)
-        except ValueError:
+    def reply(self, prompt, pictures=()):
+        content = [{"type": "image", "source": {"type": "base64", "media_type": media_type(p),
+                                                "data": base64.b64encode(Path(p).read_bytes()).decode()}}
+                   for p in pictures] + [{"type": "text", "text": prompt}]
+        out = self._run(self.args, json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
+        data = None
+        for line in out.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "result":
+                data = event
+        if data is None:
             raise AgentError("Claude returned something unreadable.")
         if data.get("is_error"):
             raise AgentError(self.redact(str(data.get("result", "Claude reported an error."))[:600]))
@@ -109,10 +128,16 @@ class Codex(Agent):
     login_command = ["codex", "login", "--device-auth"]
     login_note = "If it is refused, turn on device code login in ChatGPT's security settings."
     credentials = (".codex/auth.json",)
+    can_see = True
 
-    def reply(self, prompt):
+    def reply(self, prompt, pictures=()):
+        # The sandbox only shows Codex its own folder, so pictures are copied there.
+        images = []
+        for p in pictures:
+            shutil.copy(p, SETUP_HOME)
+            images += ["--image", f"/root/{Path(p).name}"]
         # Only the final message goes to stdout; progress goes to stderr.
-        return self._run(["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+        return self._run(["codex", "exec", *images, "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
                           "--color", "never", "-"], prompt)
 
 
@@ -128,7 +153,7 @@ class Antigravity(Agent):
         return ["bash", "-c", "set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | "
                 f"bash -s -- --dir {CLI_DIR}/bin"]
 
-    def reply(self, prompt):
+    def reply(self, prompt, pictures=()):
         settings = {"toolPermission": "strict"}
         if self.secret_env:
             settings["modelProvider"] = "gemini"

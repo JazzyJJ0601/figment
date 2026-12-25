@@ -58,7 +58,7 @@ class Pretend(Agent):
     def install_command(self):
         return ["true"]
 
-    def reply(self, prompt):
+    def reply(self, prompt, pictures=()):
         time.sleep(0.4)
         if "You interview them" in prompt:
             left = prompt.rsplit("Topics still uncovered: ", 1)[1].split("\n")[0].split(", ")
@@ -101,7 +101,7 @@ class Pretend(Agent):
 class Relay(Claude):
     """Real Claude for test VMs: asks tools/relay on the host, so no login enters the VM."""
 
-    def reply(self, prompt):
+    def _run(self, args, prompt, timeout=1500):
         request = urllib.request.Request("http://10.0.2.2:8018/", prompt.encode())
-        with urllib.request.urlopen(request, timeout=1500) as r:
+        with urllib.request.urlopen(request, timeout=timeout) as r:
             return r.read().decode()

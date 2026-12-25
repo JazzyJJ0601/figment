@@ -1,16 +1,21 @@
 #!/bin/bash
 # Let a test VM use the host's signed-in Claude. The VM sends prompts and gets
 # answers; it never sees the login. Claude runs with no tools, in an empty folder.
+# Answers are kept in work/relay-cache, so repeating a run does not ask twice.
 set -u
 cd "$(dirname "$0")/.."
 box=$PWD/work/relay; empty=$(mktemp -d)
-rm -rf "$box"; mkdir -p "$box"
+rm -rf "$box"; mkdir -p "$box" work/relay-cache
 tools/shop python3 tools/relay.py & trap 'kill %1; rm -rf "$empty"' EXIT
 while sleep 0.5; do
   for ask in "$box"/*.ask; do
     [ -e "$ask" ] || continue
     n=${ask%.ask}; mv "$ask" "$n.prompt"
-    (cd "$empty" && timeout 1400 claude -p --tools "" --strict-mcp-config --no-session-persistence \
-      < "$n.prompt" > "$n.tmp" 2> "$n.err"; mv "$n.tmp" "$n.reply") &
+    saved=$PWD/work/relay-cache/$(sha256sum < "$n.prompt" | cut -c1-64)
+    if [ -s "$saved" ]; then cp "$saved" "$n.tmp"; mv "$n.tmp" "$n.reply"; continue; fi
+    (cd "$empty" && timeout 1400 claude -p --model claude-opus-5-6 --tools "" --strict-mcp-config \
+      --no-session-persistence --input-format stream-json --output-format stream-json --verbose \
+      < "$n.prompt" > "$n.tmp" 2> "$n.err"
+      grep -q '"is_error":false' "$n.tmp" && cp "$n.tmp" "$saved"; mv "$n.tmp" "$n.reply") &
   done
 done

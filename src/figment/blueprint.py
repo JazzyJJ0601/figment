@@ -127,6 +127,12 @@ def check_plan(plan):
                    "lines": [printable(x, 76).replace("\n", " ") for x in lines[:10]]}
     preview = plan.get("preview") if isinstance(plan.get("preview"), dict) else {}
     kind, command = preview.get("kind"), preview.get("command")
-    out["preview"] = {"kind": kind, "command": command} \
+    scene = preview.get("scene") if isinstance(preview.get("scene"), str) else ""
+    out["preview"] = {"kind": kind, "command": command, "scene": scene} \
         if kind in ("wlroots", "x11") and isinstance(command, str) else None
     return out
+
+
+def check_review(reply):
+    """None when the AI is happy with its work, otherwise a plan that improves it."""
+    return None if isinstance(reply, dict) and reply.get("good") is True else check_plan(reply)
