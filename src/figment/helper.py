@@ -74,7 +74,7 @@ def undo(name):
             if kernels:
                 disks.run(["cp", str(kernels[0]), "/boot/vmlinuz-linux"])
                 disks.run(["bwrap", "--bind", root, "/", "--bind", "/boot", "/boot", "--dev", "/dev", "--proc", "/proc",
-                           "--ro-bind", "/sys", "/sys", "--tmpfs", "/run", "--tmpfs", "/tmp", "mkinitcpio", "-P"])
+                           "--ro-bind", "/sys", "/sys", "--tmpfs", "/run", "--perms", "1777", "--tmpfs", "/tmp", "mkinitcpio", "-P"])
         finally:
             disks.run(["umount", top])
 

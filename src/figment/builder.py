@@ -70,7 +70,7 @@ class Builder:
     def box(self, args, user=None, stdin=None, trusted=True, env=None, timeout=3600):
         """Run inside the new system, with no view of any disk."""
         cmd = ["bwrap", "--bind", str(self.target), "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys",
-               "/sys", "--tmpfs", "/run", "--tmpfs", "/tmp", "--ro-bind", os.path.realpath("/etc/resolv.conf"),
+               "/sys", "--tmpfs", "/run", "--perms", "1777", "--tmpfs", "/tmp", "--ro-bind", os.path.realpath("/etc/resolv.conf"),
                "/etc/resolv.conf", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
                "--cap-add", "ALL"]
         for cap in [] if trusted else DROPPED:
@@ -91,7 +91,7 @@ class Builder:
 
     def install(self, packages):
         if packages:
-            self.box(["pacman", "-S", "--noconfirm", "--needed", "--disable-sandbox", "--", *packages])
+            self.box(["stdbuf", "-oL", "pacman", "-S", "--noconfirm", "--needed", "--disable-sandbox", "--", *packages])
 
     def enable(self, *services):
         self.box(["systemctl", "enable", *services])
@@ -126,13 +126,19 @@ class Builder:
         return "Disk ready" + (" and encrypted" if self.layout["luks"] else "")
 
     def base(self):
-        self.screen.activity("Downloading the base system")
+        self.screen.activity("Setting up package verification")
         self.write("/etc/vconsole.conf", f"KEYMAP={self.facts['keymap']}\nFONT=ter-v16b\n")
         hooks = "base systemd modconf " + ("kms " if self.facts["early_kms"] else "") + \
             "keyboard sd-vconsole block " + ("sd-encrypt " if self.layout["luks"] else "") + "filesystems fsck"
         # In place first, so the kernel's first boot image is already right.
         self.write("/etc/mkinitcpio.conf.d/figment.conf", f"HOOKS=({hooks})\n")
-        self.host(["pacstrap", "-K", str(self.target), *BASE, *hardware.cpu_microcode()])
+        # Fresh signing keys per install, so every package is verified. pacstrap
+        # copies them into the new system.
+        self.host(["pacman-key", "--init"])
+        self.host(["pacman-key", "--populate", "archlinux"])
+        self.screen.activity("Downloading the base system")
+        # stdbuf keeps the package names on screen current.
+        self.host(["stdbuf", "-oL", "pacstrap", str(self.target), *BASE, *hardware.cpu_microcode()])
         conf = (self.target / "etc/pacman.conf").read_text()
         if self.facts["needs_32bit"]:
             conf = re.sub(r"#\[multilib\]\n#Include", "[multilib]\nInclude", conf)
@@ -302,7 +308,7 @@ class Builder:
             "x11": "Xvfb :7 -screen 0 1280x720x24 >/dev/null 2>&1 & sleep 2; export DISPLAY=:7; "
                    f"({preview['command']}) >/dev/null 2>&1 & sleep 9; import -window root {shot}",
         }[preview["kind"]]
-        script = "mkdir -p /run/peek && chmod 777 /run/peek && exec 3>&1 && " \
+        script = "install -d -m 700 -o \"$1\" /run/peek && " \
                  'timeout 60 runuser -u "$1" -- env HOME="/home/$1" XDG_RUNTIME_DIR=/run/peek ' \
                  'dbus-run-session -- bash -c "$2" >/dev/null 2>&1; base64 -w0 ' + shot
         env = {"WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
@@ -372,10 +378,10 @@ class Builder:
                   (["systemctl", "is-enabled", "NetworkManager"], "network service"),
                   (["figment", "--version"], "Figment helper")]
         for args, label in checks:
-            # Inside the sandbox findmnt cannot see disks, so it runs outside.
+            # The sandbox hides disks, which this check needs to see.
             try:
                 if label == "fstab":
-                    self.host([*args[:-1], str(t / "etc/fstab")])
+                    self.host(["arch-chroot", str(t), *args])
                 else:
                     self.box(args)
             except BuildError as e:

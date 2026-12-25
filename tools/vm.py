@@ -40,40 +40,66 @@ class VM:
         self.cmd("screendump", filename=f"/figment/work/vm/{name}.png", format="png")
 
 
-def shell(command, user="root", password=None, wait=120, path="/figment/work/vm/tty"):
-    """Run one command over the VM's serial line and return its output."""
-    s = socket.socket(socket.AF_UNIX)
-    s.connect(path)
-    s.settimeout(2)
+class Serial:
+    """A root shell on the VM's serial line."""
 
-    def until(*marks, limit=15):
+    def __init__(self, user="root", password=None, path="/figment/work/vm/tty"):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.connect(path)
+        self.s.settimeout(1)
+        self.s.sendall(b"\x03\r")
+        if "login:" in self.until("login:", "# ", "$ ", limit=6):
+            self.s.sendall(user.encode() + b"\r")
+            if password:
+                self.until("assword:")
+                self.s.sendall(password.encode() + b"\r")
+            self.until("# ", "$ ")
+        self.s.sendall(b"exec env TERM=dumb bash --norc --noprofile\r")
+        time.sleep(0.4)
+        self.s.sendall(b"stty -echo; PS1=; PS0=; PROMPT_COMMAND=; echo rea''dy\r")
+        self.until("ready")
+
+    def until(self, *marks, limit=15):
         data, end = "", time.time() + limit
-        while time.time() < end:
+        while time.time() < end and not any(m in data for m in marks):
             try:
-                data += s.recv(65536).decode(errors="ignore")
+                data += self.s.recv(65536).decode(errors="ignore")
             except TimeoutError:
                 pass
-            if any(m in data for m in marks):
-                break
         return data
-    s.sendall(b"\x03\r")
-    if "login:" in until("login:", "# ", "$ ", limit=6):
-        s.sendall(user.encode() + b"\r")
-        if password:
-            until("assword:")
-            s.sendall(password.encode() + b"\r")
-        until("# ", "$ ")
-    s.sendall(b"stty -echo; PS1='# '; echo rea''dy\r")
-    until("ready")
-    s.sendall(command.encode() + b"; echo do''ne-$?\r")
-    return re.sub(r"\x1b(\[[0-9;?]*[a-zA-Z]|\][^\x07\x1b]*(\x07|\x1b\\\\))", "", until("done-", limit=wait)).replace("\r", "")
+
+    def run(self, command, wait=120):
+        self.s.sendall(command.encode() + b"\necho do''ne-$?.\n")
+        out = ""
+        end = time.time() + wait
+        while not re.search(r"done-\d+\.", out) and time.time() < end:
+            out += self.until("done-", limit=2)
+        return out.replace("\r", "").strip()
+
+    def screen(self):
+        """Text now on the VM's first console."""
+        return self.run("fold -w $(stty -F /dev/tty1 size | cut -d' ' -f2) /dev/vcs1 | sed 's/ *$//' | grep .")
+
+
+def expect(serial, text, limit=60):
+    end, seen = time.time() + limit, ""
+    while time.time() < end:
+        seen = serial.screen()
+        if text in seen:
+            return
+        time.sleep(0.3)
+    sys.exit(f"Never saw {text!r}. Screen:\n{seen}")
 
 
 if __name__ == "__main__":
-    # Steps: k:ret  t:text  w:seconds  s:screenshot-name, or: x "shell command"
+    # Steps: k:ret  t:text  w:seconds  s:screenshot-name  e:text-to-wait-for
+    # or: x "shell command"
     if sys.argv[1] == "x":
-        sys.exit(print(shell(*sys.argv[2:])))
+        sys.exit(print(Serial().run(*sys.argv[2:])))
     vm = VM()
+    line = Serial() if any(a.startswith("e:") for a in sys.argv) else None
+    steps = {"k": vm.key, "t": vm.type, "w": lambda v: time.sleep(float(v)), "s": vm.shot,
+             "e": lambda v: expect(line, v)}
     for step in sys.argv[1:]:
         kind, _, value = step.partition(":")
-        {"k": vm.key, "t": vm.type, "w": lambda v: time.sleep(float(v)), "s": vm.shot}[kind](value)
+        steps[kind](value)

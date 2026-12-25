@@ -129,10 +129,16 @@ def snapshot(name, target="/mnt"):
     run(["btrfs", "subvolume", "snapshot", "-r", f"{target}/home", f"{base}/home"])
 
 
+def delete_subvolume(path):
+    """Including any inside it: systemd makes a few of its own."""
+    if subprocess.run(["btrfs", "subvolume", "show", path], capture_output=True).returncode == 0:
+        run(["btrfs", "subvolume", "delete", "--recursive", path])
+
+
 def drop_snapshot(name, target="/mnt"):
     base = f"{target}/.snapshots/{name}"
     for part in SAVED.values():
-        subprocess.run(["btrfs", "subvolume", "delete", f"{base}/{part}"], capture_output=True)
+        delete_subvolume(f"{base}/{part}")
     subprocess.run(["rmdir", base], capture_output=True)
 
 
@@ -143,7 +149,7 @@ def swap_in(top, name, parts=("@", "@home")):
     for sub in parts:
         source = f"{top}/@snapshots/{name}/{SAVED[sub]}"
         run(["btrfs", "subvolume", "show", source])
-        subprocess.run(["btrfs", "subvolume", "delete", f"{top}/{sub}.old"], capture_output=True)
+        delete_subvolume(f"{top}/{sub}.old")
         run(["mv", f"{top}/{sub}", f"{top}/{sub}.old"])
         run(["btrfs", "subvolume", "snapshot", source, f"{top}/{sub}"])
 
@@ -154,7 +160,7 @@ def restore(layout, name, target="/mnt"):
     try:
         swap_in(target, name)
         for sub in SAVED:
-            subprocess.run(["btrfs", "subvolume", "delete", f"{target}/{sub}.old"], capture_output=True)
+            delete_subvolume(f"{target}/{sub}.old")
     finally:
         run(["umount", target])
         mount(layout, target)

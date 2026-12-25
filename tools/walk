@@ -2,9 +2,13 @@
 # Walk a test VM through setup with the pretend AI. Usage: tools/walk [disk passphrase]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-lock=(k:2 k:ret w:1)
-[ $# = 0 ] || lock=(k:1 k:ret w:1 "t:$1" k:ret w:.5 "t:$1" k:ret w:1)
-answers=(); for _ in 1 2 3 4 5 6 7 8 9; do answers+=(k:ret w:1.5); done
-exec tools/shop python3 tools/vm.py k:ret w:1 k:2 k:ret w:6 k:6 k:ret w:1 t:l k:ret w:3 k:ret w:1 "${lock[@]}" \
-  t:sam k:ret w:.5 t:test-pass k:ret w:.5 t:test-pass k:ret w:2.5 "${answers[@]}" w:2 s:blueprint \
-  k:ret w:1 k:ret w:1 t:nvme0n1 s:confirm k:ret w:2 s:build
+lock=(k:2 k:ret)
+[ $# = 0 ] || lock=(k:1 k:ret "e:Choose a disk passphrase" "t:$1" k:ret "e:once more" "t:$1" k:ret)
+answers=()
+for q in "mostly do" "How does it feel" "windows behave" "hands like" "Which apps" "plug in" "How careful" "after updates" "OS be called"; do
+  answers+=("e:$q" k:ret)
+done
+exec tools/shop python3 tools/vm.py "e:Imagine it" k:ret "e:Which keyboard" k:2 k:ret "e:Where are you" k:6 k:ret \
+  "e:Nearest city" t:l k:ret "e:Where should your OS live" k:ret "e:Encrypt the disk" "${lock[@]}" "e:Pick a username" \
+  t:sam k:ret "e:Choose a password" t:test-pass k:ret "e:once more" t:test-pass k:ret "${answers[@]}" \
+  "e:Computer" s:blueprint k:ret "e:Is this" k:ret "e:to begin" t:nvme0n1 s:confirm k:ret "e:Building" s:build
