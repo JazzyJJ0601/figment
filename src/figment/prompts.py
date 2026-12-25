@@ -29,6 +29,8 @@ Every choice must be buildable from the official Arch Linux repositories, withou
 Keep it to one screen: each text value under 300 characters, at most 12 apps, each app line under 70 characters.
 Figment itself already provides these, so do not design them: the kernel, boot loader, graphics drivers, sound, disk
 encryption, firewall, restore points and undo, and the `figment` AI helper.
+If the only graphics are virtual, there is no 3D acceleration: choose a desktop that runs well without it, such as
+Sway, labwc or Xfce.
 
 Reply with one JSON object and nothing else, with exactly these keys:
 {"name":"OS name, up to 30 characters","tagline":"one line","summary":"2 to 3 sentences, plain words",

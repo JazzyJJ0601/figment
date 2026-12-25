@@ -1,0 +1,16 @@
+#!/bin/bash
+# Let a test VM use the host's signed-in Claude. The VM sends prompts and gets
+# answers; it never sees the login. Claude runs with no tools, in an empty folder.
+set -u
+cd "$(dirname "$0")/.."
+box=$PWD/work/relay; empty=$(mktemp -d)
+rm -rf "$box"; mkdir -p "$box"
+tools/shop python3 tools/relay.py & trap 'kill %1; rm -rf "$empty"' EXIT
+while sleep 0.5; do
+  for ask in "$box"/*.ask; do
+    [ -e "$ask" ] || continue
+    n=${ask%.ask}; mv "$ask" "$n.prompt"
+    (cd "$empty" && timeout 1400 claude -p --tools "" --strict-mcp-config --no-session-persistence \
+      < "$n.prompt" > "$n.tmp" 2> "$n.err"; mv "$n.tmp" "$n.reply") &
+  done
+done

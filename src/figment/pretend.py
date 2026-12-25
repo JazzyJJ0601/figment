@@ -1,8 +1,9 @@
 """A scripted stand-in for an AI, used to test Figment without an account."""
 import json
 import time
+import urllib.request
 
-from .agents import Agent
+from .agents import Agent, Claude
 from .blueprint import TOPICS
 
 QUESTIONS = {
@@ -95,3 +96,12 @@ class Pretend(Agent):
                 "preview": {"kind": "wlroots", "command": "sway"}})
         return json.dumps({"summary": "Your apps are in", "packages": ["htop"],
                            "peek": {"title": "your apps", "lines": ["Foot, a fast terminal", "htop, to see what is running"]}})
+
+
+class Relay(Claude):
+    """Real Claude for test VMs: asks tools/relay on the host, so no login enters the VM."""
+
+    def reply(self, prompt):
+        request = urllib.request.Request("http://10.0.2.2:8018/", prompt.encode())
+        with urllib.request.urlopen(request, timeout=1500) as r:
+            return r.read().decode()

@@ -98,9 +98,9 @@ class App:
     # Choose a mind
 
     def choose_agent(self):
-        if cmdline("agent") == "pretend":
-            from .pretend import Pretend
-            self.agent = Pretend()
+        if cmdline("agent") in ("pretend", "relay"):
+            from .pretend import Pretend, Relay
+            self.agent = Pretend() if cmdline("agent") == "pretend" else Relay()
             return
         kinds = list(ALL.values())
         while True:

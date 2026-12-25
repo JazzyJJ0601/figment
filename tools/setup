@@ -1,0 +1,17 @@
+#!/bin/bash
+# Set up the private Arch toolchain that builds the image. Needs root, curl,
+# bsdtar and bubblewrap. Everything stays inside work/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mirror=https://geo.mirror.pkgbuild.com
+file=archlinux-bootstrap-x86_64.tar.zst
+root=work/toolchain/root.x86_64
+mkdir -p work/dl work/toolchain
+curl -fL -o "work/dl/$file" "$mirror/iso/latest/$file"
+curl -fsSL "$mirror/iso/latest/sha256sums.txt" | grep " $file\$" | (cd work/dl && sha256sum -c -)
+[ -d "$root" ] || bsdtar --numeric-owner -xpf "work/dl/$file" -C work/toolchain
+echo "Server = $mirror/\$repo/os/\$arch" > "$root/etc/pacman.d/mirrorlist"
+sed -i -E 's/^CheckSpace/#CheckSpace/; s/^DownloadUser/#DownloadUser/' "$root/etc/pacman.conf"
+tools/shop bash -c 'pacman-key --init && pacman-key --populate archlinux &&
+  pacman -Syu --noconfirm --needed --disable-sandbox archiso bubblewrap qemu-system-x86 qemu-img \
+    qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf python python-pytest python-pillow'
