@@ -78,13 +78,15 @@ class Builder:
             raise BuildError("\n".join(lines[-25:]) or f"{args[0]} failed")
         return "\n".join(lines)
 
-    def box(self, args, user=None, stdin=None, trusted=True, env=None, timeout=3600):
+    def box(self, args, user=None, stdin=None, trusted=True, env=None, timeout=3600, binds=()):
         """Run inside the new system, with no view of any disk."""
         cmd = ["bwrap", "--bind", str(self.target), "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys",
                "/sys", "--tmpfs", "/run", "--perms", "1777", "--tmpfs", "/tmp", "--perms", "1777",
                "--tmpfs", "/dev/shm", "--chdir", "/", "--ro-bind", os.path.realpath("/etc/resolv.conf"),
                "/etc/resolv.conf", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
                "--cap-add", "ALL"]
+        for source, dest in binds:
+            cmd += ["--bind", str(source), dest]
         for cap in [] if trusted else DROPPED:
             cmd += ["--cap-drop", cap]
         cmd += ["--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "LANG", "C.UTF-8",
@@ -169,10 +171,11 @@ class Builder:
         self.box(["locale-gen"])
         self.box(["pacman", "-Sy", "--disable-sandbox"])
         # The graphics driver resets the console font's character map at start.
+        # Cosmetic, so a refusal ("-") is not a failure.
         self.write("/etc/systemd/system/figment-font.service",
                    "[Unit]\nDescription=Console font\nAfter=systemd-vconsole-setup.service\n"
                    "Before=display-manager.service getty.target\n\n[Service]\nType=oneshot\n"
-                   "ExecStart=/usr/bin/setfont -C /dev/tty1 ter-v16b\nSuccessExitStatus=1\n\n"
+                   "ExecStart=-/usr/bin/setfont -C /dev/tty1 ter-v16b\n\n"
                    "[Install]\nWantedBy=multi-user.target\n")
         self.enable("figment-font", "NetworkManager", "systemd-timesyncd", "fstrim.timer")
         saved = Path("/etc/NetworkManager/system-connections")
@@ -398,9 +401,14 @@ class Builder:
                  f'[ -s {shot} ] || {{ tail -n 15 /run/peek.log; exit 1; }}; ' \
                  'for i in /run/peek/[12].png; do echo "PNG:$(base64 -w0 $i)"; done'
         env = {"WLR_BACKENDS": "headless", "WLR_RENDERER": "pixman", "WLR_LIBINPUT_NO_DEVICES": "1"}
+        # Apps leave traces when they are photographed and cut off, so they get a copy of the home folder.
+        home, copy = f"/home/{self.user}", self.target / "var/tmp/figment-home"
         try:
             self.install(tools)
-            out = self.box(["bash", "-c", script, "sh", self.user, inside], trusted=False, env=env, timeout=130)
+            shutil.rmtree(copy, ignore_errors=True)
+            self.host(["cp", "-a", "--reflink=auto", str(self.target / home[1:]), str(copy)])
+            out = self.box(["bash", "-c", script, "sh", self.user, inside], trusted=False, env=env, timeout=130,
+                           binds=[(copy, home)])
             pictures = []
             for n, line in enumerate(x[4:] for x in out.splitlines() if x.startswith("PNG:")):
                 data = base64.b64decode(line, validate=True)
@@ -413,6 +421,8 @@ class Builder:
         except (BuildError, ValueError, IndexError) as e:
             self.screen.note(f"No screenshot this time: {str(e)[-900:]}")
             return []
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
 
     # Finishing
 

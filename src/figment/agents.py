@@ -45,7 +45,9 @@ class Agent:
                 "HOME": "/root", "NO_COLOR": "1", **self.secret_env}
 
     def install_command(self):
-        return ["npm", "install", "--global", "--no-fund", "--no-audit", "--prefix", CLI_DIR, self.package]
+        # npm 12 skips a package's own setup unless it is named here. Running it once proves that it works.
+        return ["sh", "-ec", f"npm install --global --no-fund --no-audit --allow-scripts={self.package} "
+                f"--prefix {CLI_DIR} {self.package}; {CLI_DIR}/bin/{self.command} --version"]
 
     def use_key(self, key):
         self.secret_env = {self.env_key: key.strip()}
@@ -151,7 +153,7 @@ class Antigravity(Agent):
     def install_command(self):
         # Google's installer checks the download against a published SHA-512.
         return ["bash", "-c", "set -o pipefail; curl -fsSL https://antigravity.google/cli/install.sh | "
-                f"bash -s -- --dir {CLI_DIR}/bin"]
+                f"bash -s -- --dir {CLI_DIR}/bin && {CLI_DIR}/bin/{self.command} --version"]
 
     def reply(self, prompt, pictures=()):
         settings = {"toolPermission": "strict"}

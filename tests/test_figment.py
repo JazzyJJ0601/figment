@@ -217,3 +217,17 @@ def test_only_whole_restore_points_count(tmp_path):
     assert not builder.disks.has_snapshot("before-look", str(tmp_path))
     (tmp_path / ".snapshots/before-look/home").mkdir()
     assert builder.disks.has_snapshot("before-look", str(tmp_path))
+
+
+def test_extra_wishes_reach_the_design_and_every_part():
+    facts = {"user": "sam", "gpus": [], "wishes": "a big clock"}
+    assert "a big clock" in prompts.milestone(prompts.APPS, BLUEPRINT, facts, [], "")
+    said = [{"topic": "extra", "text": "Anything else you want?", "answer": "a big clock"}]
+    assert "a big clock" in prompts.blueprint(said, facts)
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_npm_may_run_the_package_setup(kind):
+    """Regression: npm 12 left Claude without its program."""
+    agent = agents.ALL[kind]()
+    assert f"--allow-scripts={agent.package}" in agent.install_command()[-1]

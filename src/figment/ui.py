@@ -133,7 +133,7 @@ class Terminal:
                         order = [*range(at + 1, len(rows)), *range(at + 1)]
                         at = next((n for n in order if rows[n][0].lower().startswith(k.lower())), at)
 
-    def ask(self, title, step="", note="", secret=False, default=""):
+    def ask(self, title, step="", note="", secret=False, default="", optional=False):
         typed = ""
         with self.raw():
             while True:
@@ -145,7 +145,7 @@ class Terminal:
                 hint = f"  {DIM}(Enter for {default}){RESET}" if default and not typed else ""
                 self.write(f"\n  > {BOLD}{shown}{RESET}_{hint}\n")
                 k = self.key()
-                if k == "enter" and (typed or default):
+                if k == "enter" and (typed or default or optional):
                     return typed or default
                 if k == "backspace":
                     typed = typed[:-1]

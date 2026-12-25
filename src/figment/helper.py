@@ -148,7 +148,8 @@ def main():
         return 0
     if os.geteuid():
         # sudo asks for the person's own password: root is never open to every app.
-        os.execvp("sudo", ["sudo", "/usr/local/bin/figment", *args])
+        os.execvp("sudo", ["sudo", "-p", "Your password, so Figment can make changes: ",
+                             "/usr/local/bin/figment", *args])
     if not args:
         menu()
     elif args[0] == "ask":

@@ -8,6 +8,7 @@ answers=()
 for q in "mostly do" "How does it feel" "windows behave" "hands like" "Which apps" "plug in" "How careful" "after updates" "OS be called"; do
   answers+=("e:$q" k:ret)
 done
+answers+=("e:Anything else" k:ret)
 exec tools/shop python3 tools/vm.py "e:Imagine it" k:ret "e:Which keyboard" k:2 k:ret "e:Where are you" k:6 k:ret \
   "e:Nearest city" t:l k:ret "e:Where should your OS live" k:ret "e:Encrypt the disk" "${lock[@]}" "e:Pick a username" \
   t:sam k:ret "e:Choose a password" t:test-pass k:ret "e:once more" t:test-pass k:ret "${answers[@]}" \

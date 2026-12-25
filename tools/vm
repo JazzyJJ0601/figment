@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 mode=$1; shift
 mkdir -p work/vm; rm -f work/vm/qmp
 exec tools/shop bash -c '
-mode=$1; opts=$2; d=/figment/work/vm; boot=()
+mode=$1; opts=$2; d=/figment/work/vm; boot=(); size=1280,yres=800
+[ "$mode" != disk ] || size=1920,yres=1080
 [ -f $d/disk.qcow2 ] || qemu-img create -q -f qcow2 $d/disk.qcow2 40G
 [ -f $d/vars.fd ] || cp /usr/share/edk2/x64/OVMF_VARS.4m.fd $d/vars.fd
 if [ "$mode" = install ]; then
@@ -20,7 +21,7 @@ fi
 exec qemu-system-x86_64 -enable-kvm -cpu host -smp 6 -m 4G -machine q35 \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=$d/vars.fd \
   -drive file=$d/disk.qcow2,if=none,id=d0,discard=unmap,cache=unsafe -device nvme,drive=d0,serial=figment1 \
-  -device virtio-vga -display none -nic user,model=virtio-net-pci -audiodev none,id=a -device intel-hda -device hda-output,audiodev=a \
+  -device virtio-vga,xres=$size -display none -nic user,model=virtio-net-pci -audiodev none,id=a -device intel-hda -device hda-output,audiodev=a \
   -chardev socket,id=s0,path=$d/tty,server=on,wait=off,logfile=$d/serial.log -serial chardev:s0 \
   -virtfs local,path=/figment/src,mount_tag=src,security_model=none,readonly=on -qmp unix:$d/qmp,server=on,wait=off "${boot[@]}"
 ' vm "$mode" "$*"

@@ -199,6 +199,14 @@ class App:
                 prompts.interview(self.transcript, self.facts, remaining, len(self.transcript)),
                 lambda v: check_question(v, remaining)))
             if q["type"] == "done":
+                extra = self.t.ask("Anything else you want?", "dream", "Anything the questions missed, big or small. "
+                                   "Type it in your own words, or just press Enter to carry on.", optional=True)
+                if extra is BACK:
+                    self.transcript.pop()
+                    continue
+                self.facts["wishes"] = extra.strip()
+                if extra.strip():
+                    self.transcript.append({"topic": "extra", "text": "Anything else you want?", "answer": extra.strip()})
                 return
             step = f"dream  {len(covered)}/{len(TOPICS)}"
             answer = self.t.choose(q["text"], q["options"], step, other=True, surprise=True,

@@ -35,6 +35,8 @@ encryption, firewall, restore points and undo, and the `figment` AI helper.
 If the only graphics are virtual, there is no 3D acceleration: choose a desktop that runs well without it, such as
 Sway, labwc or Xfce.
 
+If they answered "Anything else you want?", honour every part of that answer; it was important enough to type. If part
+of it cannot be built, say so plainly in extras.
 Give it a name a person would choose, without puns or tech words. Write plainly, without marketing language.
 
 """ + STYLE + "\n" + photo_list() + """
@@ -115,6 +117,8 @@ def blueprint(transcript, facts, current=None, change=None):
 def milestone(brief, b, facts, installed, problem, made=""):
     text = f"{PLAN}\n{brief}\n\nUsername: {facts['user']}\nBlueprint: {json.dumps(b)}\n" \
            f"Hardware facts: {json.dumps(public_facts(facts))}\nInstalled packages: {' '.join(installed)}\n{made}"
+    if facts.get("wishes"):
+        text += f"\nThey also asked for this in their own words. Do what belongs to this part: {json.dumps(facts['wishes'])}\n"
     if problem:
         text += f"\nYour previous plan failed and was completely undone. Fix the cause and send the full plan again.\n{problem}\n"
     return text
